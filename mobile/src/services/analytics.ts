@@ -5,7 +5,8 @@ import {getSetting} from "@/stores/settings"
 /**
  * Anonymous usage statistics: screen views and how sessions go, never names,
  * addresses, keys, typed text or anything on the computer's screen. No person
- * profiles, no session replay. Off when "Share usage statistics" is off.
+ * profiles, no session replay. Stays off for anyone who switched off the
+ * "Share usage statistics" toggle the app used to have (share_analytics).
  */
 const posthog = new PostHog("phc_CgPN6GEjcAmbeVNni29PgWcoRnSM3MUrCu8FTxRDtXCh", {
   host: "https://z.tetramo.com",
@@ -16,10 +17,6 @@ const posthog = new PostHog("phc_CgPN6GEjcAmbeVNni29PgWcoRnSM3MUrCu8FTxRDtXCh", 
 })
 
 type Properties = Record<string, string | number | boolean>
-
-export function setAnalyticsEnabled(enabled: boolean) {
-  void (enabled ? posthog.optIn() : posthog.optOut())
-}
 
 export function trackScreen(name: string) {
   posthog.screen(name)
