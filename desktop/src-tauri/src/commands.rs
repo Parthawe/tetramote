@@ -8,7 +8,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::client::{ClientService, ClientState, ViewerInput};
 use crate::host::{HostService, HostState};
-use crate::store::{KeyboardMode, Store};
+use crate::store::{KeyboardMode, Store, StreamQuality};
 
 pub struct AppState {
     pub host: Arc<HostService>,
@@ -184,6 +184,11 @@ pub fn viewer_set_hide_local_pointer(state: State<AppState>, hide: bool) {
 #[tauri::command]
 pub fn viewer_set_keyboard_mode(state: State<AppState>, mode: KeyboardMode) {
     state.client.set_keyboard_mode(mode);
+}
+
+#[tauri::command]
+pub fn viewer_set_stream_quality(state: State<AppState>, quality: StreamQuality) {
+    state.client.set_stream_quality(quality);
 }
 
 #[tauri::command]

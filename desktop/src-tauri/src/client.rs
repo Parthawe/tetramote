@@ -10,7 +10,7 @@ use tetra_core::{Client, ConnectRequest, EndpointConfig, Events};
 use tetra_media::playback::AudioPlayer;
 use tetra_media::InputRecord;
 
-use crate::store::{now_ms, KeyboardMode, SavedHost, Store};
+use crate::store::{now_ms, KeyboardMode, SavedHost, Store, StreamQuality};
 use crate::{clipboard, system};
 
 pub const VIEWER: &str = "viewer";
@@ -35,6 +35,17 @@ pub enum ClientStatus {
     },
 }
 
+/// The other computer's pointer image from its `pointer` message: a base64 PNG, sizes in its display points.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemotePointer {
+    pub png: String,
+    pub width: f64,
+    pub height: f64,
+    pub hot_x: f64,
+    pub hot_y: f64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientState {
@@ -47,6 +58,8 @@ pub struct ClientState {
     pub play_audio: bool,
     pub hide_local_pointer: bool,
     pub keyboard_mode: KeyboardMode,
+    pub stream_quality: StreamQuality,
+    pub pointer: Option<RemotePointer>,
 }
 
 /// One input event from the viewer, in the viewer's terms.
@@ -123,6 +136,7 @@ struct Inner {
     active_display: Option<u64>,
     video: Option<Value>,
     remote_status: Option<Value>,
+    pointer: Option<RemotePointer>,
     frames: Option<Channel<InvokeResponseBody>>,
     audio: Option<AudioPlayer>,
 }
@@ -154,6 +168,7 @@ impl ClientService {
                 active_display: None,
                 video: None,
                 remote_status: None,
+                pointer: None,
                 frames: None,
                 audio: None,
             }),
@@ -183,6 +198,8 @@ impl ClientService {
             play_audio: settings.play_audio,
             hide_local_pointer: settings.hide_local_pointer,
             keyboard_mode: settings.keyboard_mode,
+            stream_quality: settings.stream_quality,
+            pointer: inner.pointer.clone(),
         }
     }
 
@@ -264,6 +281,7 @@ impl ClientService {
             inner.frames = None;
             inner.displays.clear();
             inner.video = None;
+            inner.pointer = None;
             inner.client.clone()
         };
         if let Some(client) = client {
@@ -333,6 +351,33 @@ impl ClientService {
         self.emit();
     }
 
+    pub fn set_stream_quality(&self, quality: StreamQuality) {
+        self.store.update(|s| s.stream_quality = quality);
+        let connected = matches!(
+            self.inner.lock().unwrap().status,
+            ClientStatus::Connected { .. }
+        );
+        if connected {
+            let mut message = self.stream_prefs();
+            message["t"] = "stream".into();
+            self.send_control(&message);
+        }
+        self.emit();
+    }
+
+    /// Asks for a stream no larger than the viewer window in physical pixels, as the phone asks for its screen's.
+    fn stream_prefs(&self) -> Value {
+        let settings = self.store.get();
+        let max_long_edge = self
+            .app
+            .get_webview_window(VIEWER)
+            .and_then(|w| w.inner_size().ok())
+            .map(|size| size.width.max(size.height));
+        settings
+            .stream_quality
+            .prefs(max_long_edge, settings.hide_local_pointer)
+    }
+
     fn send_cursor(&self) {
         let shown = self.store.get().hide_local_pointer;
         self.send_control(&json!({"t": "cursor", "shown": shown}));
@@ -353,7 +398,7 @@ impl ClientService {
 
     fn begin(self: &Arc<Self>, target: Target) -> Result<(), String> {
         let client = self.ensure_client()?;
-        let request = ConnectRequest {
+        let mut request = ConnectRequest {
             ticket: Some(target.ticket.clone()),
             endpoint_id: target.id.clone().unwrap_or_default(),
             pairing_secret: target.secret.clone(),
@@ -371,8 +416,10 @@ impl ClientService {
             inner.displays.clear();
             inner.video = None;
             inner.remote_status = None;
+            inner.pointer = None;
         }
         self.open_viewer();
+        request.stream = Some(self.stream_prefs());
         {
             let _guard = tetra_core::net::runtime().enter();
             client.connect(request);
@@ -566,6 +613,7 @@ impl ClientService {
                     inner.video = Some(v.clone());
                 }
                 Some("status") => inner.remote_status = Some(v.clone()),
+                Some("pointer") => inner.pointer = serde_json::from_value(v.clone()).ok(),
                 Some("clipboard") => {
                     if let Some(text) = v["text"].as_str() {
                         self.clipboard.lock().unwrap().write(text);
@@ -612,6 +660,26 @@ fn rejection(reason: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_pointer_message() {
+        let message = json!({"t": "pointer", "png": "iVBORw==", "width": 28.0, "height": 40, "hotX": 5, "hotY": 5.5});
+        assert_eq!(
+            serde_json::from_value::<RemotePointer>(message).ok(),
+            Some(RemotePointer {
+                png: "iVBORw==".into(),
+                width: 28.0,
+                height: 40.0,
+                hot_x: 5.0,
+                hot_y: 5.5
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<RemotePointer>(json!({"t": "pointer", "png": "iVBORw=="}))
+                .ok(),
+            None
+        );
+    }
 
     #[test]
     fn maps_viewer_input_to_records() {

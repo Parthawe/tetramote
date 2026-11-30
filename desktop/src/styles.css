@@ -55,6 +55,11 @@ body {
 }
 
 body.viewer {
+  --background: #1f1f1f;
+  --foreground: #fafafa;
+  --surface: #2e2e2e;
+  --muted: #a3a3a3;
+  --border: #525252;
   background: #000000;
   overflow: hidden;
 }

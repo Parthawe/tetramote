@@ -4,6 +4,7 @@ import {useEffect, useState} from "react"
 import {api, type KeyboardMode} from "@/ipc"
 import {useAppStore} from "@/store"
 import {Button, Group, GroupTitle, Row, Toggle} from "@/ui/Kit"
+import {QualityRows} from "@/ui/Quality"
 import {useUpdates} from "@/updates"
 
 const KEYBOARD_MODES: {mode: KeyboardMode; label: string}[] = [
@@ -170,6 +171,12 @@ export function Settings() {
           {updates.error && <div className="text-[11px] text-destructive">{updates.error}</div>}
         </Row>
       </Group>
+      <div className="mt-3">
+        <GroupTitle>Quality</GroupTitle>
+        <Group>
+          <QualityRows />
+        </Group>
+      </div>
     </div>
   )
 }

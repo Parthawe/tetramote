@@ -51,6 +51,44 @@ pub enum KeyboardMode {
     Translated,
 }
 
+/// The phone's stream quality settings: `resolution` is a long edge in pixels, `None` for Auto.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StreamQuality {
+    pub resolution: Option<u32>,
+    pub fps: u32,
+    pub bitrate_auto: bool,
+    pub bitrate_mbps: u32,
+}
+
+impl Default for StreamQuality {
+    fn default() -> Self {
+        Self {
+            resolution: None,
+            fps: 60,
+            bitrate_auto: true,
+            bitrate_mbps: 8,
+        }
+    }
+}
+
+impl StreamQuality {
+    /// `hello`'s `stream` object and the `stream` message's body.
+    pub fn prefs(&self, max_long_edge: Option<u32>, cursor: bool) -> serde_json::Value {
+        let mut prefs = serde_json::json!({"fps": self.fps, "cursor": cursor});
+        if let Some(px) = max_long_edge {
+            prefs["maxLongEdge"] = px.into();
+        }
+        if let Some(px) = self.resolution {
+            prefs["resolution"] = px.into();
+        }
+        if !self.bitrate_auto {
+            prefs["bitrate"] = (u64::from(self.bitrate_mbps) * 1_000_000).into();
+        }
+        prefs
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -60,6 +98,7 @@ pub struct Settings {
     pub play_audio: bool,
     pub hide_local_pointer: bool,
     pub keyboard_mode: KeyboardMode,
+    pub stream_quality: StreamQuality,
 }
 
 impl Default for Settings {
@@ -71,6 +110,7 @@ impl Default for Settings {
             play_audio: true,
             hide_local_pointer: false,
             keyboard_mode: KeyboardMode::Translated,
+            stream_quality: StreamQuality::default(),
         }
     }
 }
@@ -283,6 +323,29 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Settings::default()).unwrap()["keyboardMode"],
             "translated"
+        );
+    }
+
+    #[test]
+    fn stream_quality_defaults_to_the_phones_and_builds_its_prefs() {
+        let old: Settings = serde_json::from_str(r#"{"playAudio":true}"#).unwrap();
+        assert_eq!(
+            serde_json::to_value(old.stream_quality).unwrap(),
+            serde_json::json!({"resolution": null, "fps": 60, "bitrateAuto": true, "bitrateMbps": 8})
+        );
+        assert_eq!(
+            old.stream_quality.prefs(Some(2560), false),
+            serde_json::json!({"maxLongEdge": 2560, "fps": 60, "cursor": false})
+        );
+        let fixed = StreamQuality {
+            resolution: Some(1280),
+            fps: 30,
+            bitrate_auto: false,
+            bitrate_mbps: 12,
+        };
+        assert_eq!(
+            fixed.prefs(None, true),
+            serde_json::json!({"resolution": 1280, "fps": 30, "cursor": true, "bitrate": 12_000_000})
         );
     }
 }

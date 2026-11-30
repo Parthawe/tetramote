@@ -1,10 +1,13 @@
 import {Channel} from "@tauri-apps/api/core"
 import {getCurrentWindow} from "@tauri-apps/api/window"
-import {useEffect, useRef, useState} from "react"
+import {ChevronDown} from "lucide-react"
+import {useEffect, useMemo, useRef, useState} from "react"
 
 import {api, type KeyboardMode, type ViewerInput} from "@/ipc"
 import {useAppStore} from "@/store"
-import {Button, Dot} from "@/ui/Kit"
+import {Button, Dot, Group, GroupTitle} from "@/ui/Kit"
+import {QualityRows} from "@/ui/Quality"
+import {pointerCursor} from "@/viewer/cursor"
 import {RemoteDecoder} from "@/viewer/decoder"
 import {parseFrame} from "@/viewer/frames"
 import {contentRect, keyAction, normalized, protocolButton, scrollFromWheel} from "@/viewer/input"
@@ -28,6 +31,7 @@ export function Viewer() {
       : "This system's web view can't decode video. Update it (WebKitGTK 2.46 or later on Linux).",
   )
   const [hasPicture, setHasPicture] = useState(false)
+  const [qualityOpen, setQualityOpen] = useState(false)
   const keyboardMode = useRef<KeyboardMode>("translated")
 
   useEffect(() => {
@@ -110,7 +114,8 @@ export function Viewer() {
     }
     const byPosition = new Set<string>()
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement | null)?.tagName === "SELECT") return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === "SELECT" || tag === "INPUT") return
       e.preventDefault()
       const input = keyAction(e, keyboardMode.current, byPosition)
       if (input?.kind === "key" && input.down) byPosition.add(input.code)
@@ -139,6 +144,12 @@ export function Viewer() {
     }
   }, [])
 
+  const pointer = client?.pointer ?? null
+  const hidePointer = client?.hideLocalPointer ?? false
+  const cursor = useMemo(
+    () => pointerCursor(pointer, hidePointer, (value) => CSS.supports("cursor", value)),
+    [pointer, hidePointer],
+  )
   const status = client?.status
   const connected = status?.kind === "connected"
   const name = status && status.kind !== "idle" ? status.name : ""
@@ -166,9 +177,15 @@ export function Viewer() {
           }
         />
         <span className="font-medium">{name}</span>
-        <span className="text-[#a3a3a3]">
+        <button
+          type="button"
+          title="Stream quality"
+          aria-expanded={qualityOpen}
+          onClick={() => setQualityOpen((open) => !open)}
+          className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[#a3a3a3] hover:bg-[#2e2e2e]">
           {[path, rtt, connected ? `${fps} fps` : null].filter(Boolean).join(" · ")}
-        </span>
+          <ChevronDown size={12} />
+        </button>
         <div className="flex-1" />
         {client && client.displays.length > 1 && (
           <select
@@ -200,12 +217,7 @@ export function Viewer() {
         </Button>
       </div>
       <div className="relative min-h-0 flex-1">
-        <canvas
-          ref={canvas}
-          className={`h-full w-full object-contain ${client?.hideLocalPointer ? "cursor-none" : "cursor-default"}`}
-          width={16}
-          height={10}
-        />
+        <canvas ref={canvas} className="h-full w-full object-contain" style={{cursor}} width={16} height={10} />
         {(!connected || !hasPicture || decodeError || blocked) && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
             <div className="max-w-[420px] rounded-3xl bg-[#2e2e2e] px-6 py-5 text-center text-[13px] text-[#fafafa]">
@@ -214,6 +226,17 @@ export function Viewer() {
                 : (decodeError ?? blocked ?? (connected ? "Waiting for the screen…" : `Connecting to ${name}…`))}
             </div>
           </div>
+        )}
+        {qualityOpen && (
+          <>
+            <div className="absolute inset-0" onMouseDown={() => setQualityOpen(false)} />
+            <div className="absolute top-2 left-2 w-[300px] rounded-3xl bg-[#1f1f1f] p-3 text-[#fafafa] shadow-xl">
+              <GroupTitle>Stream quality</GroupTitle>
+              <Group>
+                <QualityRows />
+              </Group>
+            </div>
+          </>
         )}
       </div>
     </div>

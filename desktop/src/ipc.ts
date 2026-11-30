@@ -56,9 +56,28 @@ export interface ClientState {
   playAudio: boolean
   hideLocalPointer: boolean
   keyboardMode: KeyboardMode
+  streamQuality: StreamQuality
+  pointer: RemotePointer | null
 }
 
 export type KeyboardMode = "raw" | "translated"
+
+/** `resolution` is a long edge in pixels, null for Auto. */
+export interface StreamQuality {
+  resolution: number | null
+  fps: number
+  bitrateAuto: boolean
+  bitrateMbps: number
+}
+
+/** The other computer's pointer: a base64 PNG with straight alpha, sizes and hotspot in its display points. */
+export interface RemotePointer {
+  png: string
+  width: number
+  height: number
+  hotX: number
+  hotY: number
+}
 
 export interface SettingsView {
   relayUrl: string
@@ -96,6 +115,7 @@ export const api = {
   setAudio: (enabled: boolean) => invoke<void>("viewer_set_audio", {enabled}),
   setHideLocalPointer: (hide: boolean) => invoke<void>("viewer_set_hide_local_pointer", {hide}),
   setKeyboardMode: (mode: KeyboardMode) => invoke<void>("viewer_set_keyboard_mode", {mode}),
+  setStreamQuality: (quality: StreamQuality) => invoke<void>("viewer_set_stream_quality", {quality}),
   keyframe: () => invoke<void>("viewer_keyframe"),
   quit: () => invoke<void>("app_quit"),
 }

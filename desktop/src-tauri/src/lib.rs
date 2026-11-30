@@ -137,6 +137,7 @@ pub fn run() {
             commands::viewer_set_audio,
             commands::viewer_set_hide_local_pointer,
             commands::viewer_set_keyboard_mode,
+            commands::viewer_set_stream_quality,
             commands::viewer_keyframe,
             commands::app_quit,
             commands::login_window_get,
