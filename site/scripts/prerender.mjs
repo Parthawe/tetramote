@@ -27,7 +27,7 @@ try {
     downloads,
     faq,
   } = await vite.ssrLoadModule("/src/App.jsx")
-  const {REPO, LATEST, APP_STORE} = await vite.ssrLoadModule("/src/downloads.js")
+  const {REPO, LATEST, APP_STORE, PLAY_STORE} = await vite.ssrLoadModule("/src/downloads.js")
   const page = new URL("index.html", dist)
   const html = await readFile(page, "utf8")
   const mount = '<div id="root"></div>'
@@ -36,13 +36,25 @@ try {
   await writeFile(page, html.replace(mount, `<div id="root">${body}</div>`))
   await writeFile(
     new URL("index.md", dist),
-    markdown({lede, phoneNote, androidNote, steps, features, downloads, faq, REPO, LATEST, APP_STORE}),
+    markdown({lede, phoneNote, androidNote, steps, features, downloads, faq, REPO, LATEST, APP_STORE, PLAY_STORE}),
   )
 } finally {
   await vite.close()
 }
 
-function markdown({lede, phoneNote, androidNote, steps, features, downloads, faq, REPO, LATEST, APP_STORE}) {
+function markdown({
+  lede,
+  phoneNote,
+  androidNote,
+  steps,
+  features,
+  downloads,
+  faq,
+  REPO,
+  LATEST,
+  APP_STORE,
+  PLAY_STORE,
+}) {
   return `# Tetramote
 
 Control your computer from your phone. ${lede}
@@ -59,7 +71,7 @@ ${features.map((feature) => `- **${feature.title}.** ${feature.body}`).join("\n"
 
 ${downloads.map((platform) => `- **${platform.name}.** ${platform.details}`).join("\n")}
 - **iPhone.** ${phoneNote} ${APP_STORE}
-- **Android.** ${androidNote}
+- **Android.** ${androidNote} ${PLAY_STORE}
 
 Downloads: ${LATEST}
 Source: ${REPO}

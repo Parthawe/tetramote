@@ -1,6 +1,6 @@
 import {useEffect, useState} from "react"
 
-import {APP_STORE, LATEST, REPO, detectPlatform, fallbackLinks, latestRelease} from "./downloads.js"
+import {APP_STORE, LATEST, PLAY_STORE, REPO, detectPlatform, fallbackLinks, latestRelease} from "./downloads.js"
 
 const PLATFORM_NAMES = {mac: "macOS", windows: "Windows", linux: "Linux"}
 
@@ -10,8 +10,7 @@ export const lede =
 export const phoneNote =
   "Get Tetramote for iPhone on the App Store. It's optimized for the iPhone Duo and works on every iPhone with iOS 17 or later."
 
-export const androidNote =
-  "The Android app isn't on Google Play yet. Until it is, open the computer's link in your phone's browser, or build the app from the source on GitHub."
+export const androidNote = "Get Tetramote for Android on Google Play. It works on every phone with Android 9 or later."
 
 export const steps = [
   {
@@ -240,7 +239,7 @@ function Hero({links, platform, version}) {
             </span>
           ))}
           {" · "}
-          <a href={APP_STORE}>iPhone app on the App Store</a>
+          Phone apps for <a href={APP_STORE}>iPhone</a> and <a href={PLAY_STORE}>Android</a>
         </p>
       </div>
       <figure className="m-0 w-full max-w-[530px] justify-self-center max-lg:max-w-[474px]">
@@ -358,11 +357,14 @@ function Downloads({links, version}) {
           <h3 className={`${h3} pt-0.5`}>Android</h3>
           <p className="max-w-[36em] text-muted">{androidNote}</p>
           <div className={rowActions}>
-            <a className={buttonPrimary} href="https://remote.tetramote.com">
-              Open in a browser
-            </a>
-            <a className={buttonOnSurface} href={`${REPO}#build`}>
-              Build instructions <Arrow />
+            <a href={PLAY_STORE} className="inline-block rounded-[10px]">
+              <img
+                src="/google-play-badge.png"
+                width="134"
+                height="40"
+                alt="Get it on Google Play"
+                className="block h-10 w-auto"
+              />
             </a>
           </div>
         </li>
