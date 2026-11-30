@@ -204,6 +204,7 @@ impl Drop for MacStream {
 
 pub fn start(config: StreamConfig, sink: Arc<dyn StreamSink>) -> Result<Box<dyn ScreenStream>> {
     if !permissions::screen_recording() {
+        permissions::asked_for_screen_recording();
         return Err(MediaError::PermissionDenied(
             permissions::SCREEN_RECORDING_OFF.into(),
         ));

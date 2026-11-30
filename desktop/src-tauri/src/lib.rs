@@ -11,6 +11,7 @@ mod links;
 mod login_window;
 mod pairing;
 mod quality;
+mod relaunch;
 mod store;
 mod system;
 mod tray;
@@ -23,6 +24,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use crate::client::ClientService;
 use crate::commands::AppState;
 use crate::host::HostService;
+use crate::relaunch::Relaunch;
 use crate::store::Store;
 
 fn open_links(app: &tauri::AppHandle, urls: impl IntoIterator<Item = String>) {
@@ -71,9 +73,19 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let store = Arc::new(Store::open(app.path().app_config_dir()?));
+            let relaunch = Relaunch::new(
+                app.handle().clone(),
+                store.relaunch_path(),
+                host::permissions(),
+            );
             let handle = app.handle().clone();
+            let watch = relaunch.clone();
             let host = HostService::new(
                 Box::new(move |state| {
+                    watch.observe(tetra_media::Permissions {
+                        screen_recording: state.screen_recording,
+                        accessibility: state.accessibility,
+                    });
                     let _ = handle.emit("host-state", state);
                 }),
                 store.clone(),
@@ -100,7 +112,7 @@ pub fn run() {
             if let Ok(link) = std::env::var("TETRAMOTE_CONNECT") {
                 open_links(app.handle(), [link]);
             }
-            if std::env::var("TETRAMOTE_SHOW_POPOVER").is_ok() {
+            if relaunch.relaunched || std::env::var("TETRAMOTE_SHOW_POPOVER").is_ok() {
                 tray::show(app.handle());
             }
             Ok(())

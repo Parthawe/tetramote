@@ -48,7 +48,7 @@ impl InputInjector for LogInjector {
     }
 }
 
-fn permissions() -> tetra_media::Permissions {
+pub fn permissions() -> tetra_media::Permissions {
     if test_pattern() {
         tetra_media::Permissions {
             screen_recording: true,

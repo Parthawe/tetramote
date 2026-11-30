@@ -1,11 +1,14 @@
-//! Screen Recording and Accessibility. The checks never prompt; only the
+//! Screen Recording and Accessibility. The checks don't prompt before Tetramote has asked or tried to share; the
 //! `request_*` functions show macOS's prompts or open System Settings. Root (the login-window host) can't see a
 //! user's grants through these checks, so it reports both as on and lets macOS refuse the capture itself.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use objc2_foundation::{NSString, NSURL};
+use screencapturekit::prelude::SCShareableContent;
 
 pub const SCREEN_RECORDING_OFF: &str = "Screen Recording is off for Tetramote. Turn it on in System Settings > Privacy & Security > Screen & System Audio Recording, then share again.";
 pub const ACCESSIBILITY_OFF: &str = "Accessibility is off for Tetramote, so it can't control this Mac. Turn it on in System Settings > Privacy & Security > Accessibility.";
@@ -17,12 +20,22 @@ extern "C" {
     static kAXTrustedCheckOptionPrompt: &'static CFString;
 }
 
+static ASKED: AtomicBool = AtomicBool::new(false);
+
 fn is_root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
+/// `CGPreflightScreenCaptureAccess` keeps the answer the process launched with, so after Tetramote has asked, a
+/// ScreenCaptureKit listing shows a grant made since. Before then it could show macOS's prompt, so it isn't tried.
 pub fn screen_recording() -> bool {
-    is_root() || CGPreflightScreenCaptureAccess()
+    is_root()
+        || CGPreflightScreenCaptureAccess()
+        || (ASKED.load(Ordering::Relaxed) && SCShareableContent::get().is_ok())
+}
+
+pub fn asked_for_screen_recording() {
+    ASKED.store(true, Ordering::Relaxed);
 }
 
 pub fn accessibility() -> bool {
@@ -30,6 +43,7 @@ pub fn accessibility() -> bool {
 }
 
 pub fn request_screen_recording() {
+    asked_for_screen_recording();
     if !CGRequestScreenCaptureAccess() {
         open_settings("Privacy_ScreenCapture");
     }
