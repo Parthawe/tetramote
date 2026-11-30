@@ -49,12 +49,14 @@ jobs:
             echo "::error::v$VERSION is already published. Pick a higher version."
             exit 1
           fi
-          if [[ -z "$existing" ]]; then
-            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
-              --title "Tetramote $VERSION" --generate-notes
-            existing="$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"v$VERSION\") | [.id, .draft] | @tsv" | head -1)"
+          if [[ -n "$existing" ]]; then
+            id="$(cut -f1 <<<"$existing")"
+          else
+            id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA" \
+              -f name="Tetramote $VERSION" -F draft=true -F generate_release_notes=true --jq .id)"
           fi
-          echo "id=$(cut -f1 <<<"$existing")" >> "$GITHUB_OUTPUT"
+          test -n "$id" || { echo "::error::Couldn't create or find the draft release v$VERSION."; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   macos:
     needs: draft
