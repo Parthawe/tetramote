@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   ClipboardCopy,
   ClipboardPaste,
   Hand,
@@ -40,6 +41,17 @@ import {
 } from "@/input"
 import type {Link} from "@/link"
 import {deviceName, failureText} from "@/messages"
+import {QualityPanel} from "@/QualityPanel"
+import {
+  loadQuality,
+  resizedEnough,
+  RESIZE_SETTLE_MS,
+  saveQuality,
+  streamPrefs,
+  videoLongEdge,
+  type StreamPrefs,
+  type StreamQuality,
+} from "@/quality"
 import {macKeyCode, Remote, type Display, type HostMessage, type RemoteState} from "@/remote"
 import {parseFrame, VideoPipe} from "@/video"
 
@@ -105,6 +117,7 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
   const latch = useRef(0)
   const gestures = useRef<TouchGestures | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sentLongEdge = useRef<number | null>(null)
 
   const [phase, setPhase] = useState<Phase>("connecting")
   const [failure, setFailure] = useState<string | null>(null)
@@ -123,6 +136,9 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
   const [latched, setLatched] = useState(0)
   const [fullScreen, setFullScreen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [quality, setQuality] = useState(loadQuality)
+  const [qualityOpen, setQualityOpen] = useState(false)
+  const qualityNow = useRef(quality)
 
   const say = useCallback((text: string) => {
     setToast(text)
@@ -150,6 +166,16 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
       flush()
     } else if (!raf.current) raf.current = requestAnimationFrame(flush)
   }, [])
+
+  const longEdge = useCallback(() => {
+    const rect = canvas.current?.getBoundingClientRect()
+    return rect ? videoLongEdge(rect.width, rect.height, window.devicePixelRatio || 1) : null
+  }, [])
+
+  const prefs = useCallback((): StreamPrefs => {
+    sentLongEdge.current = longEdge()
+    return streamPrefs(qualityNow.current, sentLongEdge.current, remotePointer.current)
+  }, [longEdge])
 
   const geometry = useCallback((): Geometry => {
     const c = canvas.current
@@ -252,7 +278,7 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
           return
         }
         remote.current = started
-        started.connect(link.endpointId, link.secret, deviceName(navigator.userAgent))
+        started.connect(link.endpointId, link.secret, deviceName(navigator.userAgent), prefs())
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -271,7 +297,7 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
       audio.current?.close()
       audio.current = null
     }
-  }, [link])
+  }, [link, prefs])
 
   useEffect(() => {
     const c = canvas.current
@@ -347,13 +373,40 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
   }, [touchMode])
 
   useEffect(() => {
-    if (phase !== "connected") return
+    const c = canvas.current
+    if (!c || phase !== "connected") return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (qualityNow.current.resolution === null && resizedEnough(sentLongEdge.current, longEdge()))
+          remote.current?.send({t: "stream", ...prefs()})
+      }, RESIZE_SETTLE_MS)
+    })
+    observer.observe(c)
+    return () => {
+      observer.disconnect()
+      clearTimeout(timer)
+    }
+  }, [phase, longEdge, prefs])
+
+  useEffect(() => {
+    if (!qualityOpen) return
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setQualityOpen(false)
+    }
+    window.addEventListener("keydown", close)
+    return () => window.removeEventListener("keydown", close)
+  }, [qualityOpen])
+
+  useEffect(() => {
+    if (phase !== "connected" || qualityOpen) return
     const held = new Map<string, number>()
     const key = (down: boolean) => (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return
       const keyCode = macKeyCode(e.code)
-      if (keyCode === undefined) return
+      if (keyCode === undefined || (!down && !held.has(e.code))) return
       e.preventDefault()
       if (down) held.set(e.code, keyCode)
       else held.delete(e.code)
@@ -374,7 +427,7 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
       window.removeEventListener("blur", release)
       release()
     }
-  }, [phase, send])
+  }, [phase, qualityOpen, send])
 
   const pressKey = useCallback(
     (keyCode: number) => {
@@ -506,10 +559,17 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
     else void document.documentElement.requestFullscreen?.()
   }
 
+  const changeQuality = (next: StreamQuality) => {
+    qualityNow.current = next
+    saveQuality(next)
+    setQuality(next)
+    if (phase === "connected") remote.current?.send({t: "stream", ...prefs()})
+  }
+
   const retry = () => {
     setFailure(null)
     setPhase("connecting")
-    remote.current?.connect(link.endpointId, link.secret, deviceName(navigator.userAgent))
+    remote.current?.connect(link.endpointId, link.secret, deviceName(navigator.userAgent), prefs())
   }
 
   const leave = () => {
@@ -538,17 +598,31 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
   return (
     <div className="flex h-full flex-col bg-black text-foreground">
       <div className="flex shrink-0 items-center gap-1 border-b border-border bg-background px-2 pt-[env(safe-area-inset-top)] sm:px-3">
-        <div className="flex h-12 min-w-0 flex-1 items-center gap-2.5 pl-1">
-          <span
-            aria-hidden="true"
-            className={`size-2 shrink-0 rounded-full ${connected ? "bg-success" : phase === "failed" ? "bg-destructive" : "bg-brand-secondary"}`}
-          />
-          <span className="truncate text-[14px] font-medium">{hostName}</span>
-          {connected && (
-            <span className="hidden truncate text-[13px] text-muted sm:inline">
-              {["Relay", rttMs !== null ? `${rttMs} ms` : null, `${fps} fps`].filter(Boolean).join(" · ")}
-            </span>
-          )}
+        <div className="flex h-12 min-w-0 flex-1 items-center">
+          <button
+            type="button"
+            title="Stream quality"
+            aria-expanded={qualityOpen}
+            disabled={phase === "connecting"}
+            onClick={() => {
+              typing.current?.blur()
+              setQualityOpen((open) => !open)
+            }}
+            className={`flex h-10 min-w-0 items-center gap-1.5 rounded-full px-2.5 hover:bg-surface sm:gap-2.5 sm:pr-2.5 sm:pl-3 ${qualityOpen ? "bg-surface" : "bg-surface sm:bg-transparent"}`}>
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 rounded-full ${connected ? "bg-success" : phase === "failed" ? "bg-destructive" : "bg-brand-secondary"}`}
+            />
+            <span className="truncate text-[14px] font-medium">{hostName}</span>
+            {connected && (
+              <span className="hidden truncate text-[13px] text-muted sm:inline">
+                {["Relay", rttMs !== null ? `${rttMs} ms` : null, `${fps} fps`].filter(Boolean).join(" · ")}
+              </span>
+            )}
+            {phase !== "connecting" && (
+              <ChevronDown size={14} aria-hidden="true" className="hidden shrink-0 text-muted sm:block" />
+            )}
+          </button>
         </div>
         {connected && displays.length > 1 && (
           <label
@@ -669,6 +743,15 @@ export function SessionView({link, onLeave}: {link: Link; onLeave: () => void}) 
               )}
             </div>
           </div>
+        )}
+        {qualityOpen && (
+          <>
+            <div className="absolute inset-0" onClick={() => setQualityOpen(false)} />
+            <div className="absolute top-2 left-2 max-h-[calc(100%-16px)] w-[min(320px,calc(100%-16px))] overflow-y-auto rounded-3xl border border-border bg-background p-3 shadow-xl">
+              <h2 className="mt-1 mb-1.5 px-1 text-[14px] text-muted">Stream quality</h2>
+              <QualityPanel quality={quality} onChange={changeQuality} />
+            </div>
+          </>
         )}
         {toast && (
           <div className="pointer-events-none absolute inset-x-0 bottom-[max(24px,env(safe-area-inset-bottom))] flex justify-center px-6">

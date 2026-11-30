@@ -149,8 +149,14 @@ impl Session {
     }
 
     /// Replaces any current session. Progress arrives as `connecting`, `connected`, `path`, `rejected` and
-    /// `disconnected` state events.
-    pub fn connect(&self, endpoint_id: String, secret: String, device_name: String) {
+    /// `disconnected` state events. `stream` is `hello`'s `stream` object as JSON.
+    pub fn connect(
+        &self,
+        endpoint_id: String,
+        secret: String,
+        device_name: String,
+        stream: String,
+    ) {
         let generation = {
             let mut g = self.inner.generation.borrow_mut();
             *g += 1;
@@ -162,8 +168,15 @@ impl Session {
         let inner = self.inner.clone();
         spawn_local(async move {
             inner.events.json(serde_json::json!({"type": "connecting"}));
-            if let Err(reason) =
-                run(inner.clone(), generation, endpoint_id, secret, device_name).await
+            if let Err(reason) = run(
+                inner.clone(),
+                generation,
+                endpoint_id,
+                secret,
+                device_name,
+                stream,
+            )
+            .await
             {
                 if *inner.generation.borrow() == generation {
                     inner
@@ -214,6 +227,7 @@ async fn run(
     endpoint_id: String,
     secret: String,
     device_name: String,
+    stream: String,
 ) -> Result<(), String> {
     let id = EndpointId::from_str(endpoint_id.trim()).map_err(|_| "notALink".to_string())?;
     let conn = timeout(
@@ -235,6 +249,7 @@ async fn run(
         "name": device_name,
         "secret": secret,
         "guest": true,
+        "stream": serde_json::from_str::<serde_json::Value>(&stream).ok(),
     })
     .to_string();
     write_message(&mut send, hello.as_bytes())

@@ -46,9 +46,9 @@ export class Session {
     close(): void;
     /**
      * Replaces any current session. Progress arrives as `connecting`, `connected`, `path`, `rejected` and
-     * `disconnected` state events.
+     * `disconnected` state events. `stream` is `hello`'s `stream` object as JSON.
      */
-    connect(endpoint_id: string, secret: string, device_name: string): void;
+    connect(endpoint_id: string, secret: string, device_name: string, stream: string): void;
     disconnect(): void;
     send_control(json: Uint8Array | number[]): boolean;
     send_input(records: Uint8Array | number[]): boolean;
@@ -90,18 +90,18 @@ export interface InitOutput {
     readonly intounderlyingsource_pull: (a: number, b: any) => any;
     readonly mac_key_code: (a: number, b: number) => number;
     readonly session_close: (a: number) => void;
-    readonly session_connect: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly session_connect: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly session_disconnect: (a: number) => void;
     readonly session_send_control: (a: number, b: number, c: number) => number;
     readonly session_send_input: (a: number, b: number, c: number) => number;
     readonly session_start: (a: any) => any;
-    readonly wasm_bindgen__convert__closures_____invoke__h65bed247143c9091: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen__convert__closures_____invoke__hb8c07f1ccfa22477: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h9ac4399d5492a1d4: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h9ac4399d5492a1d4_21: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h9ac4399d5492a1d4_22: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h55e88be20c327abd: (a: number, b: number) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h77eadcd93fd2f5ce: (a: number, b: number) => void;
+    readonly wasm_bindgen_c2505f8ef128481d___convert__closures_____invoke___js_sys_831ef079460fe45c___Function_fn_wasm_bindgen_c2505f8ef128481d___JsValue_____wasm_bindgen_c2505f8ef128481d___sys__Undefined___js_sys_831ef079460fe45c___Function_fn_wasm_bindgen_c2505f8ef128481d___JsValue_____wasm_bindgen_c2505f8ef128481d___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_c2505f8ef128481d___convert__closures_____invoke___wasm_bindgen_c2505f8ef128481d___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_c2505f8ef128481d___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c2505f8ef128481d___convert__closures_____invoke___wasm_bindgen_c2505f8ef128481d___JsValue______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c2505f8ef128481d___convert__closures_____invoke___wasm_bindgen_c2505f8ef128481d___JsValue______true__21: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c2505f8ef128481d___convert__closures_____invoke___wasm_bindgen_c2505f8ef128481d___JsValue______true__22: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c2505f8ef128481d___convert__closures_____invoke_______true_: (a: number, b: number) => void;
+    readonly wasm_bindgen_c2505f8ef128481d___convert__closures_____invoke_______true__1_: (a: number, b: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

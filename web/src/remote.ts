@@ -1,4 +1,5 @@
 import init, {enable_logs, mac_key_code, Session} from "@/core/tetra_web"
+import type {StreamPrefs} from "@/quality"
 
 const EVENT_STATE = 1
 const EVENT_CONTROL = 2
@@ -78,8 +79,8 @@ export class Remote {
     return new Remote(session)
   }
 
-  connect(endpointId: string, secret: string, deviceName: string) {
-    this.session.connect(endpointId, secret, deviceName)
+  connect(endpointId: string, secret: string, deviceName: string, stream: StreamPrefs) {
+    this.session.connect(endpointId, secret, deviceName, JSON.stringify(stream))
   }
 
   send(message: Record<string, unknown>): boolean {
