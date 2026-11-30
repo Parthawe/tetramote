@@ -7,9 +7,9 @@ const PLATFORM_NAMES = {mac: "macOS", windows: "Windows", linux: "Linux"}
 export const lede =
   "Tetramote allows you to control your Mac, Windows, or Linux computer from any other computer or mobile device, or even through the browser with a link."
 
-export const phoneNote = "Requires iOS 17 or later."
+export const phoneNote = "Requires iOS 17 or later"
 
-export const androidNote = "Requires Android 9 or later."
+export const androidNote = "Requires Android 9 or later"
 
 export const steps = [
   {
@@ -57,20 +57,20 @@ export const downloads = [
   {
     id: "mac",
     name: "macOS",
-    details: "Requires the Screen Recording and Accessibility permissions.",
+    details: "Requires the Screen Recording and Accessibility permissions",
     files: [{key: "mac", label: "Download .dmg"}],
   },
   {
     id: "windows",
     name: "Windows",
-    details: "Requires Windows 10 or later.",
+    details: "Requires Windows 10 or later",
     files: [{key: "windows", label: "Download installer"}],
   },
   {
     id: "linux",
     name: "Linux",
     details:
-      "Requires GNOME or KDE Plasma with PipeWire, on Wayland or X11, and Ubuntu 24.04, Debian 13, Fedora 40 or later.",
+      "Requires GNOME or KDE Plasma with PipeWire, on Wayland or X11, and Ubuntu 24.04, Debian 13, Fedora 40 or later",
     files: [
       {key: "appimage", label: "AppImage"},
       {key: "deb", label: ".deb"},
@@ -93,7 +93,7 @@ export const faq = [
   },
   {
     q: "Does my screen pass through your servers?",
-    a: "No. There is no Tetramote server. When a relay is needed, it forwards packets it can't read. The relays belong to n0, the team behind iroh, and you can set your own in the phone's settings.",
+    a: "No, there is no Tetramote server. Sessions are end-to-end encrypted and a public relay is used when necessary but you can set your own in settings.",
   },
   {
     q: "Where do I get the phone app?",
@@ -160,13 +160,14 @@ const buttonSecondary = `${buttonBase} border border-border bg-surface text-fore
 const buttonOnSurface = `${buttonBase} border border-border bg-background text-foreground dark:border-0`
 const actions = "flex flex-wrap gap-3 max-sm:*:flex-auto"
 const group = "flex flex-col gap-1"
+const navLink = "px-3 py-2.5 text-[15px] text-muted no-underline hover:text-foreground hover:opacity-100"
 const groupItem =
   "rounded-[4px] bg-surface first:rounded-t-2xl last:rounded-b-2xl forced-colors:border forced-colors:border-[CanvasText]"
 
 function Header() {
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-background">
-      <div className={`${wrap} flex h-16 items-center gap-8`}>
+      <div className={`${wrap} flex h-16 items-center gap-8 max-sm:gap-1`}>
         <a
           className="inline-flex items-center gap-2.5 text-lg font-semibold tracking-[-0.01em] text-foreground no-underline hover:opacity-100"
           href="/"
@@ -174,7 +175,7 @@ function Header() {
           <Mark />
           <span>Tetramote</span>
         </a>
-        <nav aria-label="Sections" className="ml-auto flex gap-1 max-lg:hidden">
+        <nav aria-label="Sections" className="ml-auto flex gap-1">
           {[
             ["#pairing", "How it works"],
             ["#features", "Features"],
@@ -182,15 +183,15 @@ function Header() {
             ["#faq", "FAQ"],
             [REPO, "GitHub"],
           ].map(([href, label]) => (
-            <a
-              key={href}
-              href={href}
-              className="px-3 py-2.5 text-[15px] text-muted no-underline hover:text-foreground hover:opacity-100">
+            <a key={href} href={href} className={`${navLink} max-lg:hidden`}>
               {label}
             </a>
           ))}
+          <a href="https://remote.tetramote.com" className={navLink}>
+            Remote
+          </a>
         </nav>
-        <a className={`${buttonPrimary} min-h-[38px] px-4 text-sm max-lg:ml-auto`} href="#download">
+        <a className={`${buttonPrimary} min-h-[38px] px-4 text-sm`} href="#download">
           Download
         </a>
       </div>
@@ -211,7 +212,7 @@ function Hero({links, platform}) {
       className={`${wrap} grid items-center gap-16 pt-22 pb-24 max-lg:gap-14 max-lg:pt-14 max-lg:pb-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)]`}>
       <div>
         <h1 className="text-[clamp(44px,6.4vw,72px)] leading-[1.02] tracking-[-0.035em]">
-          Control your computer from anywhere.
+          Control your computer from anywhere
         </h1>
         <p className="mt-7 max-w-[34em] text-[19px] text-muted max-sm:text-lg">{lede}</p>
         <div className={`${actions} mt-9`}>
@@ -256,7 +257,7 @@ function Pairing() {
   return (
     <section id="pairing" className={section} aria-labelledby="pairing-title">
       <h2 id="pairing-title" className={h2}>
-        Pair once, then connect from anywhere.
+        Pair once, then connect from anywhere
       </h2>
       <ol className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
         {steps.map((step, i) => (
@@ -292,8 +293,6 @@ function Features() {
           <h3 className="text-[clamp(26px,3vw,32px)] tracking-[-0.025em]">Optimized for the iPhone Duo</h3>
           <p className="mt-2 text-lg text-muted">
             Half open, the session works like a laptop, with the screen on the top half and a trackpad on the bottom.
-            When the phone is folded, the Back and Close buttons and the session controls move into the status rail,
-            which leaves the whole display for the screen. Other phones show the screen above the trackpad too.
           </p>
         </div>
         <figure className="m-0 w-full max-w-[405px] justify-self-center">

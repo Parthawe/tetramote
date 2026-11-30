@@ -70,8 +70,8 @@ ${features.map((feature) => `- **${feature.title}.** ${feature.body}`).join("\n"
 ## Download
 
 ${downloads.map((platform) => `- **${platform.name}.** ${platform.details}`).join("\n")}
-- **iPhone.** ${phoneNote} ${APP_STORE}
-- **Android.** ${androidNote} ${PLAY_STORE}
+- **iPhone.** ${phoneNote} (${APP_STORE})
+- **Android.** ${androidNote} (${PLAY_STORE})
 
 Downloads: ${LATEST}
 Source: ${REPO}
