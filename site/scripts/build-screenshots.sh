@@ -17,7 +17,7 @@ if ! command -v cwebp >/dev/null; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp desktop.html iphone.html folded.html laptop.html folded-app.webp laptop-app.webp iphone-app.webp "$tmp"
+cp ./*.html ./*.webp ../../public/favicon.svg "$tmp"
 shot() {
   "$browser" --headless=new --disable-gpu --hide-scrollbars --no-first-run --user-data-dir="$tmp/profile" \
     --window-size="$2,$3" --force-device-scale-factor="$4" --default-background-color=00000000 \
@@ -26,8 +26,10 @@ shot() {
 }
 shot desktop 1024 640 2
 shot iphone 655 1363 1
-shot folded 810 849 1
-shot laptop 1060 1116 1
-for name in folded laptop; do
+shot folded 610 849 1
+shot laptop 800 1116 1
+shot macbook 1060 718 1
+shot duo 810 804 1
+for name in macbook duo; do
   cwebp -quiet -q 84 -alpha_q 100 -m 6 -sharp_yuv "$tmp/$name.png" -o "../../public/screenshots/$name.webp"
 done

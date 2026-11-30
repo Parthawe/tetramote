@@ -57,7 +57,7 @@ function markdown({
 }) {
   return `# Tetramote
 
-Control your computer from your phone. ${lede}
+Control your computer from anywhere. ${lede}
 
 ## Pair once, then connect from anywhere
 

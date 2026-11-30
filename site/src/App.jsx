@@ -5,12 +5,11 @@ import {APP_STORE, LATEST, PLAY_STORE, REPO, detectPlatform, fallbackLinks, late
 const PLATFORM_NAMES = {mac: "macOS", windows: "Windows", linux: "Linux"}
 
 export const lede =
-  "Tetramote shows your Mac, Windows or Linux screen on your phone, with its sound, and sends your taps and typing back. Scan the computer's code with the app, or open its link in any browser. There's no account to make and no Tetramote server in between."
+  "Tetramote allows you to control your Mac, Windows, or Linux computer from any other computer or mobile device, or even through the browser with a link."
 
-export const phoneNote =
-  "Get Tetramote for iPhone on the App Store. It's optimized for the iPhone Duo and works on every iPhone with iOS 17 or later."
+export const phoneNote = "Requires iOS 17 or later."
 
-export const androidNote = "Get Tetramote for Android on Google Play. It works on every phone with Android 9 or later."
+export const androidNote = "Requires Android 9 or later."
 
 export const steps = [
   {
@@ -58,21 +57,20 @@ export const downloads = [
   {
     id: "mac",
     name: "macOS",
-    details:
-      "The app runs on Apple silicon and Intel Macs. It isn't notarized yet, so the first time you open it, allow it in System Settings › Privacy & Security. It needs Screen Recording and Accessibility permission to share the screen and take input.",
+    details: "Requires the Screen Recording and Accessibility permissions.",
     files: [{key: "mac", label: "Download .dmg"}],
   },
   {
     id: "windows",
     name: "Windows",
-    details: "Needs Windows 10 or later. Tetramote uses the GPU's H.264 encoder when there is one.",
+    details: "Requires Windows 10 or later.",
     files: [{key: "windows", label: "Download installer"}],
   },
   {
     id: "linux",
     name: "Linux",
     details:
-      "Needs GNOME or KDE Plasma with PipeWire, on Wayland or X11. It also needs glibc 2.39 or newer, which means Ubuntu 24.04, Debian 13, Fedora 40 or later.",
+      "Requires GNOME or KDE Plasma with PipeWire, on Wayland or X11, and Ubuntu 24.04, Debian 13, Fedora 40 or later.",
     files: [
       {key: "appimage", label: "AppImage"},
       {key: "deb", label: ".deb"},
@@ -99,7 +97,7 @@ export const faq = [
   },
   {
     q: "Where do I get the phone app?",
-    a: `${phoneNote} ${androidNote}`,
+    a: "Get it on the App Store for iPhone (iOS 17 or later) or on Google Play for Android (Android 9 or later).",
   },
   {
     q: "Can I use it without installing anything?",
@@ -200,7 +198,7 @@ function Header() {
   )
 }
 
-function Hero({links, platform, version}) {
+function Hero({links, platform}) {
   const desktop = platform && platform !== "phone" ? platform : "mac"
   const primary = {
     mac: {href: links.mac, label: "Download for macOS"},
@@ -210,10 +208,10 @@ function Hero({links, platform, version}) {
   const others = Object.keys(PLATFORM_NAMES).filter((id) => id !== desktop)
   return (
     <section
-      className={`${wrap} grid items-center gap-16 pt-22 pb-24 max-lg:gap-14 max-lg:pt-14 max-lg:pb-12 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]`}>
+      className={`${wrap} grid items-center gap-16 pt-22 pb-24 max-lg:gap-14 max-lg:pt-14 max-lg:pb-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)]`}>
       <div>
         <h1 className="text-[clamp(44px,6.4vw,72px)] leading-[1.02] tracking-[-0.035em]">
-          Control your computer from your phone.
+          Control your computer from anywhere.
         </h1>
         <p className="mt-7 max-w-[34em] text-[19px] text-muted max-sm:text-lg">{lede}</p>
         <div className={`${actions} mt-9`}>
@@ -231,7 +229,7 @@ function Hero({links, platform, version}) {
           </a>
         </div>
         <p className="mt-5 text-sm text-muted">
-          Free and open source{version ? ` · Version ${version}` : ""} · Also for{" "}
+          Also for{" "}
           {others.map((id, i) => (
             <span key={id}>
               {i > 0 ? " and " : ""}
@@ -242,12 +240,12 @@ function Hero({links, platform, version}) {
           Phone apps for <a href={APP_STORE}>iPhone</a> and <a href={PLAY_STORE}>Android</a>
         </p>
       </div>
-      <figure className="m-0 w-full max-w-[530px] justify-self-center max-lg:max-w-[474px]">
+      <figure className="m-0 w-full max-w-[530px] justify-self-center">
         <img
-          src="/screenshots/laptop.webp"
+          src="/screenshots/macbook.webp"
           width="1060"
-          height="1116"
-          alt="Tetramote on a half-open iPhone Duo, in front of an iPhone 18 Pro: on the Duo, the computer's screen fills the top half and a trackpad and a row of controls the bottom half; the iPhone shows the screen above a trackpad."
+          height="718"
+          alt="A MacBook with Chrome open at remote.tetramote.com, where Tetramote shows a Mac's screen under a bar of session controls, and in front of it an iPhone 18 Pro showing the same screen above a trackpad."
         />
       </figure>
     </section>
@@ -300,10 +298,10 @@ function Features() {
         </div>
         <figure className="m-0 w-full max-w-[405px] justify-self-center">
           <img
-            src="/screenshots/folded.webp"
+            src="/screenshots/duo.webp"
             width="810"
-            height="849"
-            alt="Tetramote on the folded iPhone Duo, in front of an iPhone 18 Pro: the computer's screen above a trackpad, with the Duo's session controls in its status rail."
+            height="804"
+            alt="Tetramote on two iPhone Duos. Half open, the computer's screen fills the top half, with a trackpad and a row of controls on the bottom half. Folded, the screen sits above a trackpad, with the session controls in the status rail."
           />
         </figure>
       </div>
@@ -429,7 +427,7 @@ export default function App() {
       </a>
       <Header />
       <main id="main">
-        <Hero links={links} platform={platform} version={version} />
+        <Hero links={links} platform={platform} />
         <Pairing />
         <Features />
         <Downloads links={links} version={version} />
