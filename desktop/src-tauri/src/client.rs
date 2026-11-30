@@ -128,6 +128,17 @@ struct Target {
     secret: Option<String>,
 }
 
+const RESIZE_SETTLE: Duration = Duration::from_millis(600);
+
+/// A stream restart is only worth it when the window's long edge moved by more than 5%.
+fn resized_enough(sent: Option<u32>, now: Option<u32>) -> bool {
+    match (sent, now) {
+        (Some(sent), Some(now)) => now.abs_diff(sent) * 20 > sent,
+        (None, Some(_)) => true,
+        _ => false,
+    }
+}
+
 struct Inner {
     client: Option<Arc<Client>>,
     status: ClientStatus,
@@ -137,6 +148,8 @@ struct Inner {
     video: Option<Value>,
     remote_status: Option<Value>,
     pointer: Option<RemotePointer>,
+    sent_long_edge: Option<u32>,
+    resizes: u64,
     frames: Option<Channel<InvokeResponseBody>>,
     audio: Option<AudioPlayer>,
 }
@@ -169,6 +182,8 @@ impl ClientService {
                 video: None,
                 remote_status: None,
                 pointer: None,
+                sent_long_edge: None,
+                resizes: 0,
                 frames: None,
                 audio: None,
             }),
@@ -353,26 +368,64 @@ impl ClientService {
 
     pub fn set_stream_quality(&self, quality: StreamQuality) {
         self.store.update(|s| s.stream_quality = quality);
-        let connected = matches!(
-            self.inner.lock().unwrap().status,
-            ClientStatus::Connected { .. }
-        );
-        if connected {
-            let mut message = self.stream_prefs();
-            message["t"] = "stream".into();
-            self.send_control(&message);
+        if self.connected() {
+            self.send_stream();
         }
         self.emit();
+    }
+
+    /// Once the viewer window has stopped resizing for a moment, asks for a stream that fits its new size, but
+    /// only with Auto resolution and only when the size changed enough to be worth restarting the stream.
+    pub fn viewer_resized(self: &Arc<Self>) {
+        let resize = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.resizes += 1;
+            inner.resizes
+        };
+        let this = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(RESIZE_SETTLE);
+            let sent = {
+                let inner = this.inner.lock().unwrap();
+                if inner.resizes != resize {
+                    return;
+                }
+                inner.sent_long_edge
+            };
+            if !this.connected() || this.store.get().stream_quality.resolution.is_some() {
+                return;
+            }
+            if resized_enough(sent, this.viewer_long_edge()) {
+                this.send_stream();
+            }
+        });
+    }
+
+    fn connected(&self) -> bool {
+        matches!(
+            self.inner.lock().unwrap().status,
+            ClientStatus::Connected { .. }
+        )
+    }
+
+    fn send_stream(&self) {
+        let mut message = self.stream_prefs();
+        message["t"] = "stream".into();
+        self.send_control(&message);
+    }
+
+    fn viewer_long_edge(&self) -> Option<u32> {
+        self.app
+            .get_webview_window(VIEWER)
+            .and_then(|w| w.inner_size().ok())
+            .map(|size| size.width.max(size.height))
     }
 
     /// Asks for a stream no larger than the viewer window in physical pixels, as the phone asks for its screen's.
     fn stream_prefs(&self) -> Value {
         let settings = self.store.get();
-        let max_long_edge = self
-            .app
-            .get_webview_window(VIEWER)
-            .and_then(|w| w.inner_size().ok())
-            .map(|size| size.width.max(size.height));
+        let max_long_edge = self.viewer_long_edge();
+        self.inner.lock().unwrap().sent_long_edge = max_long_edge;
         settings
             .stream_quality
             .prefs(max_long_edge, settings.hide_local_pointer)
@@ -660,6 +713,16 @@ fn rejection(reason: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restarts_the_stream_only_for_a_real_resize() {
+        assert!(!resized_enough(Some(1280), Some(1300)));
+        assert!(!resized_enough(Some(1280), Some(1344)));
+        assert!(resized_enough(Some(1280), Some(1345)));
+        assert!(resized_enough(Some(2560), Some(1280)));
+        assert!(resized_enough(None, Some(1280)));
+        assert!(!resized_enough(Some(1280), None));
+    }
 
     #[test]
     fn reads_the_pointer_message() {

@@ -114,6 +114,13 @@ pub fn run() {
             (client::VIEWER, WindowEvent::Destroyed) => {
                 window.app_handle().state::<AppState>().client.disconnect();
             }
+            (client::VIEWER, WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) => {
+                window
+                    .app_handle()
+                    .state::<AppState>()
+                    .client
+                    .viewer_resized();
+            }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
