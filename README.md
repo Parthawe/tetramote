@@ -71,9 +71,10 @@ the universal macOS app on the self-hosted Mac, adds the Windows and Linux build
 installed copies check `latest.json` on the newest release every few hours and install while nothing is
 connected. Updates are signed with the updater key (`~/.tauri/tetramote.key`, also the
 `TAURI_SIGNING_PRIVATE_KEY` Actions secret); back it up, since installed copies only accept updates signed with
-it. The macOS app is signed with an Apple Development certificate (the `APPLE_DEV_P12_B64` and
-`APPLE_DEV_P12_PASSWORD` secrets; keep it the same certificate, or macOS drops the app's Screen Recording and
-Accessibility grants on update) and not notarized for now.
+it. The macOS app is signed with the team's Developer ID Application certificate (the
+`APPLE_DEVELOPER_ID_P12_B64` and `APPLE_DEVELOPER_ID_P12_PASSWORD` secrets) and notarized, app and DMG, with an
+App Store Connect API key (`APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`). macOS keeps the app's
+Screen Recording and Accessibility grants across updates only while it stays signed by the same team.
 
 ## iPhone Duo
 

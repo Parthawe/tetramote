@@ -6,11 +6,10 @@
 # 1. Stamps the version into the desktop app, commits and pushes it.
 # 2. Runs .github/workflows/release-desktop.yml on that commit and waits for it:
 #    a draft release, the universal macOS app signed on the self-hosted Mac with
-#    the Apple Development certificate in the APPLE_DEV_P12_B64 secret (always
-#    the same one, so macOS keeps the screen recording and accessibility grants
-#    across updates), Windows and Linux on GitHub's runners, and the updater feed
-#    (latest.json, signed with the TAURI_SIGNING_PRIVATE_KEY secret). It
-#    publishes once latest.json lists every platform.
+#    the team's Developer ID certificate (APPLE_DEVELOPER_ID_P12_B64) and
+#    notarized (APPLE_API_KEY_P8), Windows and Linux on GitHub's runners, and the
+#    updater feed (latest.json, signed with the TAURI_SIGNING_PRIVATE_KEY
+#    secret). It publishes once latest.json lists every platform.
 #
 # Needs a clean, pushed main and gh signed in with the workflow scope. Runs on
 # any machine; the keys live in GitHub secrets.
