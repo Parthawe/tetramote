@@ -9,9 +9,10 @@ import {
 } from "@tetramote/remote"
 import * as Haptics from "expo-haptics"
 import {useMemo, useRef} from "react"
-import {Gesture} from "react-native-gesture-handler"
+import {Gesture, PointerType} from "react-native-gesture-handler"
 import type {SharedValue} from "react-native-reanimated"
 
+import {hardwareMouse} from "@/services/hardwareMouse"
 import {sendInput} from "@/services/remote"
 import {
   acceleration,
@@ -23,6 +24,7 @@ import {
   HOLD_DRAG_MS,
   momentumSteps,
   normalize,
+  nudgePointer,
   pointerGain,
 } from "@/services/trackpad"
 import type {InputMode, TrackpadSpeed} from "@/stores/settings"
@@ -42,6 +44,23 @@ export interface ZoomControls {
 interface Size {
   width: number
   height: number
+}
+
+/** Moves the phone's own pointer by Mac points, pans a zoomed view to keep it in sight, and puts the Mac's there. */
+export function moveOwnedPointer(
+  {zoom, offsetX, offsetY, view, pointer}: ZoomControls,
+  pointWidth: number,
+  dx: number,
+  dy: number,
+) {
+  const {frame, container} = view.value
+  const next = nudgePointer(pointer.value, dx, dy, pointWidth, frame)
+  if (!next) return
+  pointer.value = next
+  const follow = followOffset(next, frame, container, zoom.value, {x: offsetX.value, y: offsetY.value}, FOLLOW_MARGIN)
+  offsetX.value = follow.x
+  offsetY.value = follow.y
+  sendInput([{kind: "moveTo", x: next.x, y: next.y}])
 }
 
 interface InputGestureOptions {
@@ -67,7 +86,8 @@ interface InputGestureOptions {
  * view about its center. Three fingers toggle the controls. With `absolute`,
  * the trackpad moves the phone's own pointer (zoomControls.pointer) and sends
  * where it is, and every click, drag and scroll starts by putting the Mac's
- * pointer there, so they land where the painted pointer is.
+ * pointer there, so they land where the painted pointer is. Touches a connected
+ * hardware mouse makes (AssistiveTouch's copies of its clicks) are left to it.
  */
 export function useInputGesture({
   surface,
@@ -84,6 +104,7 @@ export function useInputGesture({
   const dragging = useRef(false)
   const held = useRef(false)
   const dragged = useRef(false)
+  const mouseTouch = useRef(false)
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const twoFinger = useRef<{mode: "undecided" | "scroll" | "zoom"; travel: number}>({mode: "undecided", travel: 0})
   const pinchStart = useRef(1)
@@ -117,17 +138,11 @@ export function useInputGesture({
         sendInput([{kind: "move", dx: e.changeX * k, dy: e.changeY * k}])
         return
       }
-      const {frame: shown, container: box} = view.value
-      if (pointWidth <= 0 || shown.width <= 0) return
-      const pointHeight = (pointWidth * shown.height) / shown.width
-      const x = Math.min(1, Math.max(0, pointer.value.x + (e.changeX * k) / pointWidth))
-      const y = Math.min(1, Math.max(0, pointer.value.y + (e.changeY * k) / pointHeight))
-      pointer.value = {x, y}
-      const follow = followOffset({x, y}, shown, box, zoom.value, {x: offsetX.value, y: offsetY.value}, FOLLOW_MARGIN)
-      offsetX.value = follow.x
-      offsetY.value = follow.y
-      sendInput([{kind: "moveTo", x, y}])
+      moveOwnedPointer({zoom, offsetX, offsetY, view, pointer}, pointWidth, e.changeX * k, e.changeY * k)
     }
+    const isMouse = (e: {pointerType: PointerType}) =>
+      hardwareMouse.ownsTouch(e.pointerType === PointerType.MOUSE, Date.now())
+    const fromMouse = (e: {pointerType: PointerType}) => (mouseTouch.current ||= isMouse(e))
     const putPointer = (p: {x: number; y: number}) => {
       pointer.value = p
       sendInput([{kind: "moveTo", x: p.x, y: p.y}])
@@ -166,7 +181,7 @@ export function useInputGesture({
       .maxDuration(300)
       .runOnJS(true)
       .onEnd((e, success) => {
-        if (!success) return
+        if (!success || isMouse(e)) return
         stopMomentum()
         const count = clicks.register(Date.now(), e.x, e.y)
         if (direct) putPointer(toVideo(e.x, e.y))
@@ -186,10 +201,13 @@ export function useInputGesture({
         stopHold()
         held.current = false
         dragged.current = false
+        mouseTouch.current = false
+        if (fromMouse(e)) return
         const at = {x: e.x, y: e.y}
         holdTimer.current = setTimeout(
           () => {
             holdTimer.current = null
+            if (fromMouse(e)) return
             held.current = true
             stopMomentum()
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
@@ -202,6 +220,7 @@ export function useInputGesture({
       })
       .onStart((e) => {
         stopHold()
+        if (fromMouse(e)) return
         stopMomentum()
         if (!direct || held.current) return
         putPointer(toVideo(e.x, e.y))
@@ -209,6 +228,7 @@ export function useInputGesture({
         dragging.current = true
       })
       .onChange((e) => {
+        if (fromMouse(e)) return
         if (direct) {
           if (!dragging.current) return
           putPointer(toVideo(e.x, e.y))
@@ -223,7 +243,7 @@ export function useInputGesture({
       })
       .onFinalize(() => {
         stopHold()
-        if (!direct && held.current && !dragged.current) click(MOUSE_RIGHT, 1)
+        if (!direct && held.current && !dragged.current && !mouseTouch.current) click(MOUSE_RIGHT, 1)
         held.current = false
         release()
       })

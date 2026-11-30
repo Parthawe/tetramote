@@ -22,6 +22,7 @@ import {StatusPill} from "@/components/session/StatusPill"
 import {StreamSheet} from "@/components/session/StreamSheet"
 import {TrackpadPanel} from "@/components/session/TrackpadPanel"
 import {useHardwareKeyboard} from "@/components/session/useHardwareKeyboard"
+import {useHardwareMouse} from "@/components/session/useHardwareMouse"
 import GlassView from "@/components/ui/GlassView"
 import {useSaferAreaInsets} from "@/contexts/SaferAreaContext"
 import {useAppTheme} from "@/contexts/ThemeContext"
@@ -130,6 +131,7 @@ function SessionBody() {
 
   useEffect(() => () => disconnect(), [])
   useHardwareKeyboard()
+  useHardwareMouse(zoomControls)
 
   useEffect(() => {
     applyPointer()

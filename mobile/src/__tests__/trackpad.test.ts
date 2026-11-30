@@ -1,4 +1,12 @@
-import {acceleration, ClickCounter, followOffset, momentumSteps, normalize, pointerGain} from "@/services/trackpad"
+import {
+  acceleration,
+  ClickCounter,
+  followOffset,
+  momentumSteps,
+  normalize,
+  nudgePointer,
+  pointerGain,
+} from "@/services/trackpad"
 
 describe("pointerGain", () => {
   it("maps the visible stream width to the Mac's width in points", () => {
@@ -24,6 +32,23 @@ describe("normalize", () => {
   it("clamps to the unit square", () => {
     expect(normalize(50, 25, 100, 100)).toEqual({x: 0.5, y: 0.25})
     expect(normalize(-5, 200, 100, 100)).toEqual({x: 0, y: 1})
+  })
+})
+
+describe("nudgePointer", () => {
+  const frame = {width: 400, height: 250}
+
+  it("moves by Mac points across a display 1600 by 1000 points", () => {
+    expect(nudgePointer({x: 0.5, y: 0.5}, 160, -50, 1600, frame)).toEqual({x: 0.6, y: 0.45})
+  })
+
+  it("stops at the display's edges", () => {
+    expect(nudgePointer({x: 0.9, y: 0.1}, 1600, -1000, 1600, frame)).toEqual({x: 1, y: 0})
+  })
+
+  it("does nothing before the display's size is known", () => {
+    expect(nudgePointer({x: 0.5, y: 0.5}, 10, 10, 0, frame)).toBeNull()
+    expect(nudgePointer({x: 0.5, y: 0.5}, 10, 10, 1600, {width: 0, height: 0})).toBeNull()
   })
 })
 

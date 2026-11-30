@@ -1,6 +1,6 @@
 import type {TrackpadSpeed} from "@/stores/settings"
 
-const SPEED: Record<TrackpadSpeed, number> = {slow: 0.6, normal: 1, fast: 1.6}
+export const SPEED: Record<TrackpadSpeed, number> = {slow: 0.6, normal: 1, fast: 1.6}
 const DOUBLE_CLICK_MS = 350
 const DOUBLE_CLICK_SLOP = 24
 export const FOLLOW_MARGIN = 32
@@ -53,6 +53,23 @@ export function followOffset(
     x: axis(pointer.x, frame.width, container.width, offset.x),
     y: axis(pointer.y, frame.height, container.height, offset.y),
   }
+}
+
+/**
+ * `pointer` (0..1 across a display `pointWidth` Mac points wide, drawn as `frame`) moved by `dx`, `dy` Mac points
+ * and kept on the display, or null before the display's size is known.
+ */
+export function nudgePointer(
+  pointer: {x: number; y: number},
+  dx: number,
+  dy: number,
+  pointWidth: number,
+  frame: Size,
+): {x: number; y: number} | null {
+  if (pointWidth <= 0 || frame.width <= 0) return null
+  const pointHeight = (pointWidth * frame.height) / frame.width
+  const clamp = (v: number) => Math.min(1, Math.max(0, v))
+  return {x: clamp(pointer.x + dx / pointWidth), y: clamp(pointer.y + dy / pointHeight)}
 }
 
 export function normalize(x: number, y: number, width: number, height: number): {x: number; y: number} {

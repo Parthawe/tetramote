@@ -19,7 +19,7 @@ public class TetraRemoteModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TetraRemote")
 
-    Events("onState", "onControl", "onStats", "onKey", "onKeyboard")
+    Events("onState", "onControl", "onStats", "onKey", "onKeyboard", "onMouse", "onMouseConnected")
 
     OnCreate {
       self.session.emit = { [weak self] name, body in
@@ -28,10 +28,17 @@ public class TetraRemoteModule: Module {
       HardwareKeyboard.shared.emit = { [weak self] name, body in
         self?.sendEvent(name, body)
       }
+      HardwareMouse.shared.emit = { [weak self] name, body in
+        self?.sendEvent(name, body)
+      }
     }
 
     Function("setHardwareKeyboard") { (enabled: Bool) in
       HardwareKeyboard.shared.setEnabled(enabled)
+    }
+
+    Function("setHardwareMouse") { (enabled: Bool) in
+      HardwareMouse.shared.setEnabled(enabled)
     }
 
     Function("generateSecretKey") { () -> String in

@@ -84,3 +84,12 @@ export interface HardwareKeyEvent {
   unicode?: number
   down: boolean
 }
+
+/**
+ * A hardware mouse or trackpad, summed over at most 8 ms: motion in counts with y down, buttons 0 left, 1 right and
+ * 2 middle, and scroll in wheel notches, dy toward the end of the page and dx toward the right.
+ */
+export type HardwareMouseEvent =
+  | {type: "move"; dx: number; dy: number}
+  | {type: "button"; button: 0 | 1 | 2; down: boolean}
+  | {type: "scroll"; dx: number; dy: number}

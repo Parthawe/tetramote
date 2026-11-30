@@ -1,6 +1,6 @@
 import {NativeModule, requireNativeModule} from "expo-modules-core"
 
-import type {ConnectRequest, HardwareKeyEvent, StartConfig} from "./types"
+import type {ConnectRequest, HardwareKeyEvent, HardwareMouseEvent, StartConfig} from "./types"
 
 type Events = {
   onState: (event: {json: string}) => void
@@ -8,6 +8,8 @@ type Events = {
   onStats: (event: {fps: number; kbps: number; dropped: number}) => void
   onKey: (event: HardwareKeyEvent) => void
   onKeyboard: (event: {connected: boolean}) => void
+  onMouse: (event: HardwareMouseEvent) => void
+  onMouseConnected: (event: {connected: boolean}) => void
 }
 
 declare class TetraRemoteNative extends NativeModule<Events> {
@@ -21,6 +23,7 @@ declare class TetraRemoteNative extends NativeModule<Events> {
   sendInput(records: Uint8Array): void
   setAudioEnabled(enabled: boolean): void
   setHardwareKeyboard(enabled: boolean): void
+  setHardwareMouse(enabled: boolean): void
   launchPairingUrl(): string | null
 }
 

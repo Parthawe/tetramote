@@ -65,12 +65,34 @@ const KEY_DISPATCH = `
     com.tetramote.remote.HardwareKeyboard.handle(event) || super.dispatchKeyEvent(event)
 `
 
-/** Hands hardware keyboard keys to the remote module first, so a session can send them to the computer. */
-const withHardwareKeyboard: ConfigPlugin = (config) =>
+const MOUSE_DISPATCH = `
+  override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+    com.tetramote.remote.HardwareMouse.handle(event) || super.dispatchTouchEvent(event)
+
+  override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean =
+    com.tetramote.remote.HardwareMouse.handle(event) || super.dispatchGenericMotionEvent(event)
+
+  override fun dispatchTrackballEvent(event: android.view.MotionEvent): Boolean =
+    com.tetramote.remote.HardwareMouse.handle(event) || super.dispatchTrackballEvent(event)
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    com.tetramote.remote.HardwareMouse.onWindowFocusChanged(this, hasFocus)
+  }
+`
+
+const INPUT_DISPATCH = {"HardwareKeyboard.handle": KEY_DISPATCH, "HardwareMouse.handle": MOUSE_DISPATCH}
+
+/**
+ * Hands hardware keyboard, mouse and touchpad input to the remote module first, so a session can send it to the
+ * computer. Each block goes in once, keyed by a call only it makes.
+ */
+const withHardwareInput: ConfigPlugin = (config) =>
   withMainActivity(config, (mod) => {
-    const source = mod.modResults.contents
-    if (!source.includes("HardwareKeyboard.handle")) {
-      mod.modResults.contents = source.replace(/\n}\s*$/, `\n${KEY_DISPATCH}}\n`)
+    for (const [marker, members] of Object.entries(INPUT_DISPATCH)) {
+      if (!mod.modResults.contents.includes(marker)) {
+        mod.modResults.contents = mod.modResults.contents.replace(/\n}\s*$/, `\n${members}}\n`)
+      }
     }
     return mod
   })
@@ -94,7 +116,7 @@ function buildNumber(): number {
 const build = buildNumber()
 
 module.exports = ({config}: ConfigContext): ExpoConfig =>
-  withHardwareKeyboard(
+  withHardwareInput(
     withOptionalFeatures(
       withReleaseSigning({
         ...config,

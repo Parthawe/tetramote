@@ -37,19 +37,25 @@ class TetraRemoteModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("TetraRemote")
 
-        Events("onState", "onControl", "onStats", "onKey", "onKeyboard")
+        Events("onState", "onControl", "onStats", "onKey", "onKeyboard", "onMouse", "onMouseConnected")
 
         OnCreate {
             val context = appContext.reactContext?.applicationContext
             if (TetraNative.loaded && context != null) TetraNative.init(context)
             HardwareKeyboard.emit = { name, body -> sendEvent(name, body) }
+            HardwareMouse.emit = { name, body -> sendEvent(name, body) }
         }
 
         Function("setHardwareKeyboard") { enabled: Boolean ->
             HardwareKeyboard.setEnabled(appContext.reactContext?.applicationContext, enabled)
         }
 
+        Function("setHardwareMouse") { enabled: Boolean ->
+            HardwareMouse.setEnabled(appContext.currentActivity, enabled)
+        }
+
         OnDestroy {
+            HardwareMouse.setEnabled(null, false)
             Thread { stopSession() }.start()
         }
 
