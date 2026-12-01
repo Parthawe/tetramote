@@ -1,8 +1,21 @@
-import {useState, type ReactNode} from "react"
+import {ChevronDown} from "lucide-react"
+import {useState, type ReactNode, type SelectHTMLAttributes} from "react"
 
 import {FRAME_RATES, MAX_MBPS, MIN_MBPS, RESOLUTIONS, type StreamQuality} from "@/quality"
 
-const SELECT = "min-h-9 rounded-lg border border-border bg-background px-2 text-[14px] text-foreground"
+const SELECT =
+  "min-h-9 cursor-pointer appearance-none rounded-lg border border-border bg-background py-1 pr-8 pl-3 text-[14px] text-foreground"
+
+function Select({children, ...props}: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className="relative inline-flex shrink-0 items-center">
+      <select {...props} className={SELECT}>
+        {children}
+      </select>
+      <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-2.5 text-muted" />
+    </span>
+  )
+}
 
 function Row({children, className = ""}: {children: ReactNode; className?: string}) {
   return <div className={`flex items-center gap-3 rounded-[4px] bg-surface px-3.5 py-2.5 ${className}`}>{children}</div>
@@ -22,33 +35,28 @@ export function QualityPanel({quality, onChange}: {quality: StreamQuality; onCha
         <label htmlFor="quality-resolution" className="flex-1 text-[14px]">
           Resolution
         </label>
-        <select
+        <Select
           id="quality-resolution"
           value={quality.resolution ?? "auto"}
-          onChange={(e) => set({resolution: e.target.value === "auto" ? null : Number(e.target.value)})}
-          className={SELECT}>
+          onChange={(e) => set({resolution: e.target.value === "auto" ? null : Number(e.target.value)})}>
           {RESOLUTIONS.map(({value, label}) => (
             <option key={label} value={value ?? "auto"}>
               {label}
             </option>
           ))}
-        </select>
+        </Select>
       </Row>
       <Row>
         <label htmlFor="quality-fps" className="flex-1 text-[14px]">
           Max FPS
         </label>
-        <select
-          id="quality-fps"
-          value={quality.fps}
-          onChange={(e) => set({fps: Number(e.target.value)})}
-          className={SELECT}>
+        <Select id="quality-fps" value={quality.fps} onChange={(e) => set({fps: Number(e.target.value)})}>
           {FRAME_RATES.map((fps) => (
             <option key={fps} value={fps}>
               {fps}
             </option>
           ))}
-        </select>
+        </Select>
       </Row>
       <Row>
         <span className="flex-1 text-[14px]">Automatic bitrate</span>
