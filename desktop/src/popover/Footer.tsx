@@ -32,8 +32,8 @@ export function Footer() {
             Check for updates
           </Button>
         )}
-        <Button kind="secondary" onClick={() => void api.quit()}>
-          Quit Tetramote
+        <Button kind="destructive" onClick={() => void api.quit()}>
+          Quit
         </Button>
       </div>
       {updates.error && <div className="px-1 text-[11px] text-destructive">{updates.error}</div>}
