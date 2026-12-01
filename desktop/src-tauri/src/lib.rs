@@ -16,6 +16,7 @@ mod store;
 mod system;
 mod tray;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
@@ -99,6 +100,7 @@ pub fn run() {
                 host,
                 client,
                 store,
+                file_dialog: AtomicBool::new(false),
             });
             tray::install(app.handle())?;
 
@@ -119,7 +121,12 @@ pub fn run() {
         })
         .on_window_event(|window, event| match (window.label(), event) {
             (tray::POPOVER, WindowEvent::Focused(false)) => {
-                if std::env::var("TETRAMOTE_SHOW_POPOVER").is_err() {
+                let dialog_open = window
+                    .app_handle()
+                    .state::<AppState>()
+                    .file_dialog
+                    .load(Ordering::SeqCst);
+                if !dialog_open && std::env::var("TETRAMOTE_SHOW_POPOVER").is_err() {
                     let _ = window.hide();
                 }
             }

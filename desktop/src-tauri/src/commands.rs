@@ -1,9 +1,10 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::json;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::client::{ClientService, ClientState, ViewerInput};
@@ -14,6 +15,36 @@ pub struct AppState {
     pub host: Arc<HostService>,
     pub client: Arc<ClientService>,
     pub store: Arc<Store>,
+    pub file_dialog: AtomicBool,
+}
+
+/// Keeps the popover open, focused and in front while a file dialog it opened is up, so the dialog can't end up
+/// hidden behind other apps with the popover gone and nothing left to bring it back.
+struct FileDialog<'a> {
+    app: &'a AppHandle,
+    open: &'a AtomicBool,
+}
+
+impl<'a> FileDialog<'a> {
+    fn open(app: &'a AppHandle, state: &'a AppState) -> Self {
+        state.file_dialog.store(true, Ordering::SeqCst);
+        if let Some(window) = app.get_webview_window(crate::tray::POPOVER) {
+            let _ = window.set_focus();
+        }
+        Self {
+            app,
+            open: &state.file_dialog,
+        }
+    }
+}
+
+impl Drop for FileDialog<'_> {
+    fn drop(&mut self) {
+        self.open.store(false, Ordering::SeqCst);
+        if let Some(window) = self.app.get_webview_window(crate::tray::POPOVER) {
+            let _ = window.set_focus();
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -106,7 +137,10 @@ pub fn client_connect_saved(state: State<AppState>, id: String) -> Result<(), St
 
 /// Saves the computers this one can pair again to a links file; None when cancelled, 0 when there was nothing to save.
 #[tauri::command]
-pub async fn client_export_links(app: AppHandle, state: State<'_, AppState>) -> Result<Option<usize>, String> {
+pub async fn client_export_links(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<usize>, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -114,13 +148,15 @@ pub async fn client_export_links(app: AppHandle, state: State<'_, AppState>) -> 
     if count == 0 {
         return Ok(Some(0));
     }
-    let Some(path) = app
+    let dialog = FileDialog::open(&app, &state);
+    let picked = app
         .dialog()
         .file()
         .add_filter("Tetramote links", &["json"])
         .set_file_name("Tetramote links.json")
-        .blocking_save_file()
-    else {
+        .blocking_save_file();
+    drop(dialog);
+    let Some(path) = picked else {
         return Ok(None);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
@@ -130,18 +166,26 @@ pub async fn client_export_links(app: AppHandle, state: State<'_, AppState>) -> 
 
 /// Adds the computers in a links file the user picks; None when cancelled.
 #[tauri::command]
-pub async fn client_import_links(app: AppHandle, state: State<'_, AppState>) -> Result<Option<usize>, String> {
-    let Some(path) = app
+pub async fn client_import_links(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<usize>, String> {
+    let dialog = FileDialog::open(&app, &state);
+    let picked = app
         .dialog()
         .file()
         .add_filter("Tetramote links", &["json", "txt"])
-        .blocking_pick_file()
-    else {
+        .blocking_pick_file();
+    drop(dialog);
+    let Some(path) = picked else {
         return Ok(None);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("Reading the file failed ({e})."))?;
-    Ok(Some(state.client.import(crate::links::parse_links_json(&text))))
+    let text =
+        std::fs::read_to_string(&path).map_err(|e| format!("Reading the file failed ({e})."))?;
+    Ok(Some(
+        state.client.import(crate::links::parse_links_json(&text)),
+    ))
 }
 
 #[tauri::command]
