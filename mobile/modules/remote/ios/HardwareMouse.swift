@@ -143,7 +143,8 @@ final class HardwareMouse: NSObject, UIGestureRecognizerDelegate {
 }
 
 /// Watches for AssistiveTouch's clicks: touches with no contact-size tolerance, which a finger always has (an iPhone 16
-/// Pro measured a click at 43.7±0 points and a finger at 12.1±6.1). Never recognizes, so every other gesture sees them.
+/// Pro measured a click at 43.7±0 points and a finger at 12.1±6.1). Never recognizes, so every other gesture sees them,
+/// and fails once it holds no click: React Native's touch handler waits for every window gesture to fail.
 private final class ClickTouches: UIGestureRecognizer {
   var claims: () -> Bool = { false }
   var press: (Bool) -> Void = { _ in }
@@ -154,6 +155,7 @@ private final class ClickTouches: UIGestureRecognizer {
       clicks.insert(touch)
       press(true)
     }
+    if clicks.isEmpty { state = .failed }
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with _: UIEvent) {
@@ -168,5 +170,11 @@ private final class ClickTouches: UIGestureRecognizer {
     for touch in touches where clicks.remove(touch) != nil {
       press(false)
     }
+    if clicks.isEmpty { state = .failed }
+  }
+
+  override func reset() {
+    super.reset()
+    clicks = []
   }
 }
