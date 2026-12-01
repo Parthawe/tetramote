@@ -6794,10 +6794,13 @@ version = "0.4.12"
 dependencies = [
  "arboard",
  "base64 0.22.1",
+ "core-foundation 0.10.1",
  "getrandom 0.3.4",
  "keyring",
  "log",
  "qrcode",
+ "security-framework 3.7.0",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "tauri",

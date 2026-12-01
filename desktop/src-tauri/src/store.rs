@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 #[cfg(unix)]
@@ -10,10 +11,33 @@ use serde::{Deserialize, Serialize};
 /// Renaming these gives this computer a new iroh identity, and every device
 /// paired with it would have to pair again.
 const KEY_SERVICE: &str = "com.tetramo.tetramote.host";
-const HOST_KEY_ACCOUNT: &str = "endpoint-secret-key";
-const CLIENT_KEY_ACCOUNT: &str = "client-secret-key";
-const LINK_SECRET_ACCOUNT: &str = "link-secret";
+const HOST_KEY: Secret = Secret {
+    account: "endpoint-secret-key",
+    name: "this computer's key",
+    is_valid: is_key,
+    create: tetra_core::net::generate_secret_key,
+};
+const CLIENT_KEY: Secret = Secret {
+    account: "client-secret-key",
+    name: "this computer's key",
+    is_valid: is_key,
+    create: tetra_core::net::generate_secret_key,
+};
+const LINK_SECRET: Secret = Secret {
+    account: "link-secret",
+    name: "this computer's link",
+    is_valid: is_link_secret,
+    create: crate::pairing::new_secret,
+};
+const STAGED_SERVICE: &str = "com.tetramo.tetramote.host.staged";
 const LOGIN_WINDOW_FILE: &str = "login-window.json";
+
+struct Secret {
+    account: &'static str,
+    name: &'static str,
+    is_valid: fn(&str) -> bool,
+    create: fn() -> String,
+}
 
 /// What the login-window host needs and can't read from the locked login keychain. The app writes it, readable
 /// only by this user and root, while Open at boot is on.
@@ -99,6 +123,7 @@ pub struct Settings {
     pub hide_local_pointer: bool,
     pub keyboard_mode: KeyboardMode,
     pub stream_quality: StreamQuality,
+    pub reowned_secrets: Vec<String>,
 }
 
 impl Default for Settings {
@@ -111,15 +136,23 @@ impl Default for Settings {
             hide_local_pointer: false,
             keyboard_mode: KeyboardMode::Translated,
             stream_quality: StreamQuality::default(),
+            reowned_secrets: Vec::new(),
         }
     }
+}
+
+trait Keychain: Send + Sync {
+    fn get(&self, service: &str, account: &str) -> keyring::Result<String>;
+    fn set(&self, service: &str, account: &str, secret: &str) -> keyring::Result<()>;
+    fn delete_without_reading(&self, service: &str, account: &str) -> keyring::Result<()>;
 }
 
 pub struct Store {
     path: PathBuf,
     settings: Mutex<Settings>,
     profile: Option<String>,
-    login_window: Option<Mutex<LoginWindowSecrets>>,
+    keychain: Option<Box<dyn Keychain>>,
+    secrets: Mutex<HashMap<&'static str, String>>,
 }
 
 impl Store {
@@ -132,17 +165,12 @@ impl Store {
         let file = profile.as_ref().map_or("settings.json".to_string(), |p| {
             format!("settings.{p}.json")
         });
-        let path = dir.join(file);
-        let settings = fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        Self {
-            path,
-            settings: Mutex::new(settings),
+        Self::load(
+            dir.join(file),
             profile,
-            login_window: None,
-        }
+            Some(Box::new(SystemKeychain)),
+            HashMap::new(),
+        )
     }
 
     /// The login-window host's store: this user's settings, with the key and link secret from the file the app
@@ -151,17 +179,34 @@ impl Store {
         let secrets = fs::read(dir.join(LOGIN_WINDOW_FILE))
             .ok()
             .and_then(|b| serde_json::from_slice::<LoginWindowSecrets>(&b).ok())?;
-        let path = dir.join("settings.json");
+        Some(Self::load(
+            dir.join("settings.json"),
+            None,
+            None,
+            HashMap::from([
+                (HOST_KEY.account, secrets.host_key),
+                (LINK_SECRET.account, secrets.link_secret),
+            ]),
+        ))
+    }
+
+    fn load(
+        path: PathBuf,
+        profile: Option<String>,
+        keychain: Option<Box<dyn Keychain>>,
+        secrets: HashMap<&'static str, String>,
+    ) -> Self {
         let settings = fs::read(&path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        Some(Self {
+        Self {
             path,
             settings: Mutex::new(settings),
-            profile: None,
-            login_window: Some(Mutex::new(secrets)),
-        })
+            profile,
+            keychain,
+            secrets: Mutex::new(secrets),
+        }
     }
 
     /// Beside this profile's settings, so a test profile's relaunch never reaches the real app.
@@ -231,43 +276,113 @@ impl Store {
     }
 
     pub fn host_key(&self) -> Result<String, String> {
-        if let Some(secrets) = &self.login_window {
-            return Ok(secrets.lock().unwrap().host_key.clone());
-        }
-        key(&self.account(HOST_KEY_ACCOUNT))
+        self.secret(&HOST_KEY)
     }
 
     pub fn client_key(&self) -> Result<String, String> {
-        key(&self.account(CLIENT_KEY_ACCOUNT))
+        self.secret(&CLIENT_KEY)
     }
 
     /// The secret in this computer's shared link, created on first use and kept until "New link" replaces it.
     pub fn link_secret(&self) -> Result<String, String> {
-        if let Some(secrets) = &self.login_window {
-            return Ok(secrets.lock().unwrap().link_secret.clone());
-        }
-        let entry = entry(&self.account(LINK_SECRET_ACCOUNT))?;
-        match entry.get_password() {
-            Ok(existing) if is_link_secret(&existing) => Ok(existing),
-            _ => {
-                let created = crate::pairing::new_secret();
-                save_link_secret(&entry, &created)?;
-                Ok(created)
-            }
-        }
+        self.secret(&LINK_SECRET)
     }
 
     /// A new link reaches the login-window host too, so the old link stops working there as well.
     pub fn set_link_secret(&self, secret: &str) -> Result<(), String> {
-        if let Some(secrets) = &self.login_window {
-            secrets.lock().unwrap().link_secret = secret.to_string();
+        let Some(keychain) = &self.keychain else {
+            self.secrets
+                .lock()
+                .unwrap()
+                .insert(LINK_SECRET.account, secret.to_string());
             return Ok(());
-        }
-        save_link_secret(&entry(&self.account(LINK_SECRET_ACCOUNT))?, secret)?;
+        };
+        keychain
+            .set(KEY_SERVICE, &self.account(LINK_SECRET.account), secret)
+            .map_err(|e| {
+                format!("Saving this computer's link to the keychain failed ({e}). Unlock the keychain, then make a new link again.")
+            })?;
+        self.secrets
+            .lock()
+            .unwrap()
+            .insert(LINK_SECRET.account, secret.to_string());
         if self.login_window_enabled() {
             self.write_login_window_secrets()?;
         }
         Ok(())
+    }
+
+    fn secret(&self, secret: &Secret) -> Result<String, String> {
+        let mut secrets = self.secrets.lock().unwrap();
+        if let Some(value) = secrets.get(secret.account) {
+            return Ok(value.clone());
+        }
+        let Some(keychain) = &self.keychain else {
+            return Err(format!(
+                "Tetramote can't read {} at the login screen. Log in to use it.",
+                secret.name
+            ));
+        };
+        let keychain = keychain.as_ref();
+        let account = self.account(secret.account);
+        let value = match read(keychain, &account) {
+            Ok(Some(value)) if (secret.is_valid)(&value) => {
+                if cfg!(target_os = "macos") && !self.reowned(secret) {
+                    self.reown(keychain, secret, &account, &value);
+                }
+                value
+            }
+            Ok(_) | Err(keyring::Error::BadEncoding(_)) => {
+                let created = (secret.create)();
+                keychain
+                    .set(KEY_SERVICE, &account, &created)
+                    .map_err(|e| {
+                        format!(
+                            "Saving {} to the keychain failed ({e}). Unlock the keychain and restart Tetramote.",
+                            secret.name
+                        )
+                    })?;
+                self.mark_reowned(secret);
+                created
+            }
+            Err(e) => {
+                return Err(format!(
+                    "Reading {} from the keychain failed ({e}). Restart Tetramote and allow it to use the keychain when asked.",
+                    secret.name
+                ))
+            }
+        };
+        secrets.insert(secret.account, value.clone());
+        Ok(value)
+    }
+
+    fn reowned(&self, secret: &Secret) -> bool {
+        self.settings
+            .lock()
+            .unwrap()
+            .reowned_secrets
+            .iter()
+            .any(|a| a == secret.account)
+    }
+
+    fn mark_reowned(&self, secret: &Secret) {
+        if !self.reowned(secret) {
+            self.update(|s| s.reowned_secrets.push(secret.account.to_string()));
+        }
+    }
+
+    fn reown(&self, keychain: &dyn Keychain, secret: &Secret, account: &str, value: &str) {
+        let result = keychain
+            .set(STAGED_SERVICE, account, value)
+            .and_then(|()| keychain.delete_without_reading(KEY_SERVICE, account))
+            .and_then(|()| keychain.set(KEY_SERVICE, account, value))
+            .and_then(|()| keychain.delete_without_reading(STAGED_SERVICE, account));
+        match result {
+            Ok(()) => self.mark_reowned(secret),
+            Err(e) => log::warn!(
+                "Saving {account} again in the keychain failed ({e}); trying again next launch."
+            ),
+        }
     }
 
     fn account(&self, base: &str) -> String {
@@ -277,33 +392,78 @@ impl Store {
     }
 }
 
-fn entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEY_SERVICE, account).map_err(|e| {
-        format!("The system keychain isn't available ({e}). Unlock it and restart Tetramote.")
-    })
+fn read(keychain: &dyn Keychain, account: &str) -> keyring::Result<Option<String>> {
+    match keychain.get(KEY_SERVICE, account) {
+        Err(keyring::Error::NoEntry) => {}
+        found => return found.map(Some),
+    }
+    match keychain.get(STAGED_SERVICE, account) {
+        Ok(staged) => {
+            if keychain.set(KEY_SERVICE, account, &staged).is_ok() {
+                let _ = keychain.delete_without_reading(STAGED_SERVICE, account);
+            }
+            Ok(Some(staged))
+        }
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn is_key(s: &str) -> bool {
+    s.len() == 64
 }
 
 fn is_link_secret(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn save_link_secret(entry: &keyring::Entry, secret: &str) -> Result<(), String> {
-    entry.set_password(secret).map_err(|e| {
-        format!("Saving this computer's link to the keychain failed ({e}). Unlock the keychain, then make a new link again.")
-    })
-}
+struct SystemKeychain;
 
-fn key(account: &str) -> Result<String, String> {
-    let entry = entry(account)?;
-    match entry.get_password() {
-        Ok(existing) if existing.len() == 64 => Ok(existing),
-        _ => {
-            let created = tetra_core::net::generate_secret_key();
-            entry
-                .set_password(&created)
-                .map_err(|e| format!("Saving this computer's key to the keychain failed ({e}). Unlock it and restart Tetramote."))?;
-            Ok(created)
+impl Keychain for SystemKeychain {
+    fn get(&self, service: &str, account: &str) -> keyring::Result<String> {
+        keyring::Entry::new(service, account)?.get_password()
+    }
+
+    fn set(&self, service: &str, account: &str, secret: &str) -> keyring::Result<()> {
+        keyring::Entry::new(service, account)?.set_password(secret)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn delete_without_reading(&self, service: &str, account: &str) -> keyring::Result<()> {
+        use core_foundation::base::TCFType;
+        use keyring::macos::decode_error;
+        use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
+        use security_framework::os::macos::keychain::{SecKeychain, SecPreferencesDomain};
+
+        let keychain =
+            SecKeychain::default_for_domain(SecPreferencesDomain::User).map_err(decode_error)?;
+        let found = ItemSearchOptions::new()
+            .class(ItemClass::generic_password())
+            .keychains(&[keychain])
+            .service(service)
+            .account(account)
+            .load_refs(true)
+            .search()
+            .map_err(decode_error)?;
+        let Some(SearchResult::Ref(Reference::KeychainItem(item))) = found.into_iter().next()
+        else {
+            return Err(keyring::Error::NoEntry);
+        };
+        let status = unsafe {
+            security_framework_sys::keychain_item::SecKeychainItemDelete(item.as_concrete_TypeRef())
+        };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(decode_error(security_framework::base::Error::from_code(
+                status,
+            )))
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn delete_without_reading(&self, service: &str, account: &str) -> keyring::Result<()> {
+        keyring::Entry::new(service, account)?.delete_credential()
     }
 }
 
@@ -317,6 +477,318 @@ pub fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    const OLD_APP: &str = "an older Tetramote";
+    const THIS_APP: &str = "this Tetramote";
+    const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const LINK: &str = "fedcba9876543210fedcba9876543210";
+    const HOST_ACCOUNT: &str = "endpoint-secret-key.test";
+    const LINK_ACCOUNT: &str = "link-secret.test";
+
+    #[derive(Default)]
+    struct Items {
+        items: HashMap<(String, String), (String, &'static str)>,
+        reads: Vec<String>,
+        deletes: Vec<String>,
+        deny_reads: bool,
+        refuse: HashSet<String>,
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeKeychain(Arc<Mutex<Items>>);
+
+    impl FakeKeychain {
+        fn holding(service: &str, account: &str, secret: &str, owner: &'static str) -> Self {
+            let keychain = Self::default();
+            keychain.put(service, account, secret, owner);
+            keychain
+        }
+
+        fn put(&self, service: &str, account: &str, secret: &str, owner: &'static str) {
+            self.0.lock().unwrap().items.insert(
+                (service.to_string(), account.to_string()),
+                (secret.to_string(), owner),
+            );
+        }
+
+        fn item(&self, service: &str, account: &str) -> Option<(String, &'static str)> {
+            self.0
+                .lock()
+                .unwrap()
+                .items
+                .get(&(service.to_string(), account.to_string()))
+                .cloned()
+        }
+
+        fn reads(&self) -> Vec<String> {
+            self.0.lock().unwrap().reads.clone()
+        }
+
+        fn deletes(&self) -> Vec<String> {
+            self.0.lock().unwrap().deletes.clone()
+        }
+    }
+
+    impl Keychain for FakeKeychain {
+        fn get(&self, service: &str, account: &str) -> keyring::Result<String> {
+            let mut items = self.0.lock().unwrap();
+            items.reads.push(format!("{service} {account}"));
+            if items.deny_reads {
+                return Err(keyring::Error::PlatformFailure(
+                    "User canceled the operation.".into(),
+                ));
+            }
+            items
+                .items
+                .get(&(service.to_string(), account.to_string()))
+                .map(|(secret, _)| secret.clone())
+                .ok_or(keyring::Error::NoEntry)
+        }
+
+        fn set(&self, service: &str, account: &str, secret: &str) -> keyring::Result<()> {
+            let mut items = self.0.lock().unwrap();
+            if items.refuse.contains(&format!("set {service}")) {
+                return Err(keyring::Error::PlatformFailure("The disk is full.".into()));
+            }
+            let key = (service.to_string(), account.to_string());
+            let owner = items.items.get(&key).map_or(THIS_APP, |(_, owner)| *owner);
+            items.items.insert(key, (secret.to_string(), owner));
+            Ok(())
+        }
+
+        fn delete_without_reading(&self, service: &str, account: &str) -> keyring::Result<()> {
+            let mut items = self.0.lock().unwrap();
+            if items.refuse.contains(&format!("delete {service}")) {
+                return Err(keyring::Error::PlatformFailure(
+                    "Invalid attempt to change the owner of this item.".into(),
+                ));
+            }
+            items.deletes.push(format!("{service} {account}"));
+            items
+                .items
+                .remove(&(service.to_string(), account.to_string()))
+                .map(|_| ())
+                .ok_or(keyring::Error::NoEntry)
+        }
+    }
+
+    struct Launch {
+        dir: PathBuf,
+    }
+
+    impl Launch {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("tetramote-store-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            Self { dir }
+        }
+
+        fn store(&self, keychain: &FakeKeychain) -> Store {
+            Store::load(
+                self.dir.join("settings.test.json"),
+                Some("test".to_string()),
+                Some(Box::new(keychain.clone())),
+                HashMap::new(),
+            )
+        }
+    }
+
+    impl Drop for Launch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn a_missing_key_is_created_and_saved_once() {
+        let launch = Launch::new("missing");
+        let keychain = FakeKeychain::default();
+        let store = launch.store(&keychain);
+        let key = store.host_key().unwrap();
+        assert_eq!(key.len(), 64);
+        assert_eq!(store.host_key().unwrap(), key);
+        assert_eq!(
+            keychain.item(KEY_SERVICE, HOST_ACCOUNT),
+            Some((key.clone(), THIS_APP))
+        );
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), key);
+        assert!(keychain.deletes().is_empty());
+    }
+
+    #[test]
+    fn a_failed_read_is_an_error_and_keeps_the_saved_secrets() {
+        let launch = Launch::new("denied");
+        let keychain = FakeKeychain::holding(KEY_SERVICE, HOST_ACCOUNT, KEY, OLD_APP);
+        keychain.put(KEY_SERVICE, LINK_ACCOUNT, LINK, OLD_APP);
+        keychain.0.lock().unwrap().deny_reads = true;
+        let store = launch.store(&keychain);
+        assert_eq!(
+            store.host_key().unwrap_err(),
+            "Reading this computer's key from the keychain failed (Platform secure storage failure: User canceled the operation.). Restart Tetramote and allow it to use the keychain when asked."
+        );
+        assert_eq!(
+            store.link_secret().unwrap_err(),
+            "Reading this computer's link from the keychain failed (Platform secure storage failure: User canceled the operation.). Restart Tetramote and allow it to use the keychain when asked."
+        );
+        assert_eq!(
+            keychain.item(KEY_SERVICE, HOST_ACCOUNT),
+            Some((KEY.to_string(), OLD_APP))
+        );
+        assert_eq!(
+            keychain.item(KEY_SERVICE, LINK_ACCOUNT),
+            Some((LINK.to_string(), OLD_APP))
+        );
+        assert!(keychain.deletes().is_empty());
+
+        keychain.0.lock().unwrap().deny_reads = false;
+        assert_eq!(store.host_key().unwrap(), KEY);
+    }
+
+    #[test]
+    fn each_secret_is_read_from_the_keychain_once() {
+        let launch = Launch::new("cached");
+        let keychain = FakeKeychain::holding(KEY_SERVICE, HOST_ACCOUNT, KEY, THIS_APP);
+        keychain.put(KEY_SERVICE, LINK_ACCOUNT, LINK, THIS_APP);
+        let store = launch.store(&keychain);
+        for _ in 0..3 {
+            assert_eq!(store.host_key().unwrap(), KEY);
+            assert_eq!(store.link_secret().unwrap(), LINK);
+        }
+        store.write_login_window_secrets().unwrap();
+        assert_eq!(
+            keychain.reads(),
+            [
+                format!("{KEY_SERVICE} {HOST_ACCOUNT}"),
+                format!("{KEY_SERVICE} {LINK_ACCOUNT}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_link_is_saved_and_read_back_without_the_keychain() {
+        let launch = Launch::new("new-link");
+        let keychain = FakeKeychain::holding(KEY_SERVICE, LINK_ACCOUNT, LINK, THIS_APP);
+        let store = launch.store(&keychain);
+        assert_eq!(store.link_secret().unwrap(), LINK);
+        store
+            .set_link_secret("00112233445566778899aabbccddeeff")
+            .unwrap();
+        assert_eq!(
+            store.link_secret().unwrap(),
+            "00112233445566778899aabbccddeeff"
+        );
+        assert_eq!(
+            keychain.item(KEY_SERVICE, LINK_ACCOUNT).unwrap().0,
+            "00112233445566778899aabbccddeeff"
+        );
+        assert_eq!(keychain.reads().len(), 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_older_apps_item_is_saved_again_once_so_this_app_owns_it() {
+        let launch = Launch::new("reown");
+        let keychain = FakeKeychain::holding(KEY_SERVICE, HOST_ACCOUNT, KEY, OLD_APP);
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), KEY);
+        assert_eq!(
+            keychain.item(KEY_SERVICE, HOST_ACCOUNT),
+            Some((KEY.to_string(), THIS_APP))
+        );
+        assert_eq!(keychain.item(STAGED_SERVICE, HOST_ACCOUNT), None);
+        assert_eq!(
+            keychain.deletes(),
+            [
+                format!("{KEY_SERVICE} {HOST_ACCOUNT}"),
+                format!("{STAGED_SERVICE} {HOST_ACCOUNT}"),
+            ]
+        );
+
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), KEY);
+        assert_eq!(keychain.deletes().len(), 2);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_resave_keeps_the_old_item_and_tries_again_next_launch() {
+        let launch = Launch::new("reown-fails");
+        let keychain = FakeKeychain::holding(KEY_SERVICE, HOST_ACCOUNT, KEY, OLD_APP);
+        keychain
+            .0
+            .lock()
+            .unwrap()
+            .refuse
+            .insert(format!("delete {KEY_SERVICE}"));
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), KEY);
+        assert_eq!(
+            keychain.item(KEY_SERVICE, HOST_ACCOUNT),
+            Some((KEY.to_string(), OLD_APP))
+        );
+
+        keychain.0.lock().unwrap().refuse.clear();
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), KEY);
+        assert_eq!(
+            keychain.item(KEY_SERVICE, HOST_ACCOUNT),
+            Some((KEY.to_string(), THIS_APP))
+        );
+        assert_eq!(keychain.item(STAGED_SERVICE, HOST_ACCOUNT), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_resave_that_cannot_add_the_item_back_keeps_the_secret_staged() {
+        let launch = Launch::new("reown-add-fails");
+        let keychain = FakeKeychain::holding(KEY_SERVICE, HOST_ACCOUNT, KEY, OLD_APP);
+        keychain
+            .0
+            .lock()
+            .unwrap()
+            .refuse
+            .insert(format!("set {KEY_SERVICE}"));
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), KEY);
+        assert_eq!(keychain.item(KEY_SERVICE, HOST_ACCOUNT), None);
+        assert_eq!(
+            keychain.item(STAGED_SERVICE, HOST_ACCOUNT),
+            Some((KEY.to_string(), THIS_APP))
+        );
+
+        keychain.0.lock().unwrap().refuse.clear();
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), KEY);
+        assert_eq!(
+            keychain.item(KEY_SERVICE, HOST_ACCOUNT),
+            Some((KEY.to_string(), THIS_APP))
+        );
+        assert_eq!(keychain.item(STAGED_SERVICE, HOST_ACCOUNT), None);
+    }
+
+    #[test]
+    fn a_resave_that_stopped_halfway_is_finished_from_the_staged_copy() {
+        let launch = Launch::new("staged");
+        let keychain = FakeKeychain::holding(STAGED_SERVICE, HOST_ACCOUNT, KEY, THIS_APP);
+        assert_eq!(launch.store(&keychain).host_key().unwrap(), KEY);
+        assert_eq!(
+            keychain.item(KEY_SERVICE, HOST_ACCOUNT),
+            Some((KEY.to_string(), THIS_APP))
+        );
+        assert_eq!(keychain.item(STAGED_SERVICE, HOST_ACCOUNT), None);
+    }
+
+    #[test]
+    fn the_login_window_store_never_reaches_the_keychain() {
+        let launch = Launch::new("login-window");
+        fs::create_dir_all(&launch.dir).unwrap();
+        fs::write(
+            launch.dir.join(LOGIN_WINDOW_FILE),
+            format!(r#"{{"hostKey":"{KEY}","linkSecret":"{LINK}"}}"#),
+        )
+        .unwrap();
+        let store = Store::open_login_window(launch.dir.clone()).unwrap();
+        assert_eq!(store.host_key().unwrap(), KEY);
+        assert_eq!(store.link_secret().unwrap(), LINK);
+        assert!(store.client_key().is_err());
+    }
 
     #[test]
     fn keyboard_mode_defaults_to_translated() {

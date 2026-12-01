@@ -156,9 +156,6 @@ pub struct HostService {
 
 impl HostService {
     pub fn new(notify: Notify, store: Arc<Store>) -> Arc<Self> {
-        let secret = store
-            .link_secret()
-            .unwrap_or_else(|_| pairing::new_secret());
         Arc::new(Self {
             notify,
             store,
@@ -166,7 +163,7 @@ impl HostService {
                 host: None,
                 generation: 0,
                 endpoint_id: None,
-                secret,
+                secret: String::new(),
                 peer: None,
                 status: HostStatus::Starting,
                 permissions: permissions(),
@@ -288,6 +285,11 @@ impl HostService {
             Ok(k) => k,
             Err(message) => return self.fail(generation, message),
         };
+        let secret = match self.store.link_secret() {
+            Ok(s) => s,
+            Err(message) => return self.fail(generation, message),
+        };
+        self.inner.lock().unwrap().secret = secret.clone();
         let (events, rx) = Events::channel();
         let config = HostConfig {
             endpoint: EndpointConfig {
@@ -297,7 +299,7 @@ impl HostService {
             },
             host_name: system::computer_name(),
             trusted: settings.trusted.iter().map(|d| d.id.clone()).collect(),
-            pairing_secret: Some(self.inner.lock().unwrap().secret.clone()),
+            pairing_secret: Some(secret),
         };
         let host = match tetra_core::net::runtime().block_on(Host::start(config, events)) {
             Ok(h) => Arc::new(h),
