@@ -10,6 +10,7 @@ import {useSetting} from "@/stores/settings"
 const REPEAT_AFTER_MS = 400
 const REPEAT_EVERY_MS = 40
 
+/** True once a connected hardware keyboard has sent a key: iOS can report a keyboard that isn't being used. */
 export const useHardwareKeyboardStore = create<{connected: boolean}>()(() => ({connected: false}))
 
 /** The key row's one-shot modifiers, shared so a hardware key that goes by position takes them too. */
@@ -24,9 +25,10 @@ export const useStickyModifiers = create<{
       modifiers: modifiers.includes(modifier) ? modifiers.filter((m) => m !== modifier) : [...modifiers, modifier],
     })),
   consume: () => {
-    const flags = flagsFor(get().modifiers)
+    const {modifiers} = get()
+    if (modifiers.length === 0) return 0
     set({modifiers: []})
-    return flags
+    return flagsFor(modifiers)
   },
 }))
 
@@ -49,7 +51,10 @@ export function useHardwareKeyboard() {
       if (repeating) clearTimeout(repeating.timer)
       repeating = null
     }
+    let attached = false
     const keySub = remote.addListener("onKey", (event) => {
+      if (attached && !useHardwareKeyboardStore.getState().connected)
+        useHardwareKeyboardStore.setState({connected: true})
       const id = event.usage ?? event.code
       const pressed = id === undefined ? undefined : pressedSticky.get(id)
       const armed = event.down ? flagsFor(useStickyModifiers.getState().modifiers) : 0
@@ -74,8 +79,9 @@ export function useHardwareKeyboard() {
       repeating = {usage: event.usage, timer: setTimeout(again, REPEAT_AFTER_MS)}
     })
     const boardSub = remote.addListener("onKeyboard", ({connected}) => {
-      useHardwareKeyboardStore.setState({connected})
+      attached = connected
       if (!connected) {
+        useHardwareKeyboardStore.setState({connected: false})
         stopRepeat()
         keys.release()
         pressedSticky.clear()

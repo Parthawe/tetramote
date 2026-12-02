@@ -1,18 +1,24 @@
 import {FLAG_COMMAND, FLAG_SHIFT, remote, type HardwareKeyEvent} from "@tetramote/remote"
 import {act, renderHook} from "@testing-library/react-native"
 
-import {useHardwareKeyboard, useStickyModifiers} from "@/components/session/useHardwareKeyboard"
+import {
+  useHardwareKeyboard,
+  useHardwareKeyboardStore,
+  useStickyModifiers,
+} from "@/components/session/useHardwareKeyboard"
 import {sendInput} from "@/services/remote"
 import {useSettingsStore, type HardwareKeyboardMode} from "@/stores/settings"
 
 jest.mock("@/services/remote", () => ({sendInput: jest.fn()}))
 
 let pressKey: (event: HardwareKeyEvent) => void
+let reportKeyboard: (event: {connected: boolean}) => void
 
 async function session(mode: HardwareKeyboardMode) {
   useSettingsStore.getState().setSetting("hardware_keyboard", mode)
   jest.mocked(remote.addListener).mockImplementation(((name: string, listener: (event: HardwareKeyEvent) => void) => {
     if (name === "onKey") pressKey = listener
+    if (name === "onKeyboard") reportKeyboard = listener as unknown as (event: {connected: boolean}) => void
     return {remove: jest.fn()}
   }) as typeof remote.addListener)
   remote.setHardwareKeyboard = jest.fn()
@@ -83,5 +89,27 @@ describe("useHardwareKeyboard with the key row's modifiers", () => {
     expect(sent()).toEqual([])
     expect(useStickyModifiers.getState().modifiers).toEqual(["command"])
     await act(async () => unmount())
+  })
+})
+
+describe("useHardwareKeyboard deciding a hardware keyboard is in use", () => {
+  beforeEach(() => useHardwareKeyboardStore.setState({connected: false}))
+
+  it("waits for a key from the reported keyboard, and forgets it when it disconnects", async () => {
+    const {unmount} = await session("translated")
+    reportKeyboard({connected: true})
+    expect(useHardwareKeyboardStore.getState().connected).toBe(false)
+    pressKey({usage: 0x04, down: true})
+    expect(useHardwareKeyboardStore.getState().connected).toBe(true)
+    reportKeyboard({connected: false})
+    expect(useHardwareKeyboardStore.getState().connected).toBe(false)
+    await act(async () => unmount())
+  })
+
+  it("leaves the row's modifiers untouched when there are none to consume", () => {
+    useStickyModifiers.setState({modifiers: []})
+    const before = useStickyModifiers.getState().modifiers
+    expect(useStickyModifiers.getState().consume()).toBe(0)
+    expect(useStickyModifiers.getState().modifiers).toBe(before)
   })
 })
